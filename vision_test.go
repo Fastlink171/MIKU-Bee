@@ -1,0 +1,149 @@
+package main
+
+import (
+	"math"
+	"testing"
+	"time"
+)
+
+func blank(w, h, c int) *Img {
+	m := &Img{w, h, make([]byte, w*h*4)}
+	for i := 0; i < len(m.P); i += 4 {
+		m.P[i], m.P[i+1], m.P[i+2] = byte(c), byte(c>>8), byte(c>>16)
+	}
+	return m
+}
+func (m *Img) set(x, y, r, g, b int) {
+	i := (y*m.W + x) * 4
+	m.P[i], m.P[i+1], m.P[i+2] = byte(b), byte(g), byte(r)
+}
+func (m *Img) stamp(n string, x, y int) {
+	for _, p := range tmpl[n].px {
+		m.set(x+p.x, y+p.y, p.r, p.g, p.b)
+	}
+}
+
+func TestHUDPosition(t *testing.T) {
+	for _, off := range []int{0, 8, 36} {
+		m := blank(60, 100, 0x3f7a35)
+		for y := off; y < off+30; y++ {
+			for x := 0; x < 60; x++ {
+				m.set(x, y, 0x12, 0x15, 0x17)
+			}
+		}
+		if _, ok := m.hudOffset(); ok {
+			t.Fatal("an empty dark bar must not count")
+		}
+		for y := 0; y < 10; y++ { // see-through pixels in the reference are the white letters
+			for x := 0; x < 41; x++ {
+				m.set(5+x, off+14+y, 255, 255, 255)
+			}
+		}
+		m.stamp("toppollen", 5, off+14)
+		if o, ok := m.hudOffset(); !ok || o != off {
+			t.Fatalf("offset %d, got %d %v", off, o, ok)
+		}
+	}
+}
+func TestBag(t *testing.T) {
+	for _, c := range bagCurve {
+		if v := bagPercent(c.r, c.g, c.b); math.Abs(v-float64(c.pct)) > 1.5 {
+			t.Errorf("%d%% read as %.1f", c.pct, v)
+		}
+	}
+	for _, c := range [][3]int{{0, 0, 0}, {255, 255, 255}, {0x12, 0x15, 0x17}, {60, 60, 200}} {
+		if v := bagPercent(c[0], c[1], c[2]); v != -1 {
+			t.Errorf("%v should be unreadable, got %.1f", c, v)
+		}
+	}
+}
+func TestSpeedSetting(t *testing.T) {
+	for in, want := range map[float64]float64{16: 16, 28: 28, 30.8: 28, 32.2: 28, 35.42: 28, 25.3: 20} {
+		if s := newSpeed(in); s.Base != want && s.Base*1.1 != in {
+			t.Errorf("%v -> %+v", in, s)
+		} else if v, _ := s.now(nil); math.Abs(v-in) > 0.01 {
+			t.Errorf("%v comes back as %v", in, v)
+		}
+	}
+}
+func TestPromptsDontMixUp(t *testing.T) {
+	names := []string{"makehoney", "collectpollen", "redcannon", "claimhive", "colhey"}
+	for _, a := range names {
+		m := blank(400, 125, 0x3f7a35)
+		m.stamp(a, 150, 40)
+		for _, b := range names {
+			if got := m.has(b, 5); got != (a == b) {
+				t.Errorf("%s on screen, looking for %s: %v", a, b, got)
+			}
+		}
+	}
+}
+func TestRoutesAllParse(t *testing.T) {
+	es, _ := assets.ReadDir("assets/routes")
+	for _, e := range es {
+		raw, _ := assets.ReadFile("assets/routes/" + e.Name())
+		if r, err := parseRoute(string(raw)); err != nil || len(r) < 3 {
+			t.Error(e.Name(), len(r), err)
+		}
+	}
+	for _, f := range fieldList {
+		if _, err := assets.ReadFile("assets/routes/" + f.Key + ".walk.txt"); err != nil {
+			t.Error(err)
+		}
+	}
+	if len(es) < 30 {
+		t.Error("routes missing", len(es))
+	}
+	for _, bad := range []string{"walk x w", "walk 3 q", "fly 3", "turn up 2", "tap f4", "walk -3 w"} {
+		if _, err := parseRoute(bad); err == nil {
+			t.Error("accepted", bad)
+		}
+	}
+}
+func TestLearning(t *testing.T) {
+	m, now := newMemory(), time.Now()
+	c := Config{Learn: true, Cannon: true, Fields: map[string]bool{"sunflower": true, "mushroom": true, "clover": true}}
+	n := map[string]int{}
+	for i := 0; i < 120; i++ {
+		k, _ := m.choose(c, now)
+		n[k]++
+		if k == "clover" {
+			m.failed(k, true, true, now)
+		} else {
+			m.worked(k, map[string]float64{"sunflower": 40, "mushroom": 90}[k], 10)
+		}
+		now = now.Add(5 * time.Minute)
+	}
+	t.Log(n)
+	if n["mushroom"] < 60 || n["sunflower"] < 2 || n["clover"] > 45 {
+		t.Error("learned badly", n)
+	}
+	f := newMemory()
+	f.failed("clover", true, true, now)
+	if f.failed("clover", true, true, now); !f.field("clover").Walk {
+		t.Error("should switch to walking after two misses")
+	}
+}
+func TestLinks(t *testing.T) {
+	if joinLink("https://www.roblox.com/games/1537690962/x?privateServerLinkCode=123abc") != "roblox://placeID=1537690962&linkcode=123abc" ||
+		joinLink("") != "roblox://placeID=1537690962" ||
+		joinLink("https://www.roblox.com/share?code=ab12&type=Server") != "roblox://navigation/share_links?code=ab12&type=Server" {
+		t.Error("bad link")
+	}
+}
+
+func TestNewer(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"0.2.1", "0.2.0", true}, {"0.10.0", "0.9.9", true}, {"0.2.0", "0.2.0", false}, {"0.1.9", "0.2.0", false}, {"", "0.2.0", false}, {"junk", "0.2.0", false}} {
+		if newer(c.a, c.b) != c.want {
+			t.Error(c)
+		}
+	}
+	for _, f := range []string{"../x.exe", "MIKU-Bee-1.2.3.exe/../a", "http://evil/MIKU-Bee-1.2.3.exe", "MIKU-Bee-1.2.exe"} {
+		if safeFile.MatchString(f) {
+			t.Error("accepted", f)
+		}
+	}
+}

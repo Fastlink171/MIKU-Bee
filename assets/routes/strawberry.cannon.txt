@@ -1,0 +1,16 @@
+ramp
+cannon
+down e
+wait 100
+up e
+down d
+down s
+wait 700
+tap space
+tap space
+wait 1700
+up d
+up s
+tap space
+turn right 2
+wait 2000

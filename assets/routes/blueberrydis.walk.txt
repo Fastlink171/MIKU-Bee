@@ -1,0 +1,9 @@
+ramp
+walk 88.875 s+a
+walk 27 a
+wait 50
+turn left 2
+wait 50
+walk 30 w
+walk 11.5 w+d
+walk 2 d

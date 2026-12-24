@@ -1,0 +1,26 @@
+ramp
+cannon
+down e
+wait 100
+up e
+down a
+wait 700
+tap space
+tap space
+wait 4450
+up a
+tap space
+wait 1000
+turn left 2
+walk 10 a
+walk 8 d
+walk 10 w
+turn right 1
+wait 100
+walk 1.6 w
+down w
+down space
+wait 300
+up space
+tap space
+wait 1300

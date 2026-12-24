@@ -1,0 +1,8 @@
+ramp
+cannon
+down e
+wait 100
+up e
+wait 2800
+walk 6 w
+walk 1 d

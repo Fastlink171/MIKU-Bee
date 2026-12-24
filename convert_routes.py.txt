@@ -1,0 +1,62 @@
+import re,sys,base64,io,json,glob,os
+from PIL import Image
+N=sys.argv[1]; out='assets'
+want=dict(toppollen=1,colhey=1,makehoney=1,collectpollen=1,redcannon=1,claimhive=1,e_button=1,disconnected=1,emptyhealth=1,no=1,dialog=1,standing=1,thisclose=1,saturator=1)
+allb={}
+for f in glob.glob(N+'/nm_image_assets/**/*.ahk',recursive=True)+[N+'/lib/Walk.ahk']:
+    for m in re.finditer(r'(bitmaps|buff_characters)\["?([\w-]+)"?\] := Gdip_BitmapFromBase64\("([^"]+)"\)',open(f,encoding='utf-8-sig',errors='replace').read()):
+        n=('d'+m[2]) if m[1]!='bitmaps' else m[2]
+        allb[n]=m[3]
+for n,b in allb.items():
+    if n in want or re.match(r'd\d$|pBM(Oil|Smoothie|Bear\w+)$',n) or 'satur' in n.lower() or 'sprinkler' in n.lower():
+        im=Image.open(io.BytesIO(base64.b64decode(b))).convert('RGBA'); im.save(f'{out}/img/{n.lower()}.png'); print(n,im.size)
+K={'FwdKey':'w','BackKey':'s','LeftKey':'a','RightKey':'d','e':'e','space':'space'}
+bad=[]
+def conv(lines,name):
+    o=[]
+    for l in lines:
+        l=re.sub(r'\s;.*$','',l.strip()); 
+        if not l or l[0]==';' : continue
+        low=l.lower()
+        if low=='nm_gotoramp()': o.append('ramp');continue
+        if low=='nm_gotocannon()': o.append('cannon');continue
+        m=re.match(r'nm_walk\(([\d.]+),\s*(\w+)(?:,\s*(\w+))?\)$',l,re.I)
+        if m:
+            k=[{a.lower():b for a,b in K.items()}[x.lower()] for x in m.groups()[1:] if x]
+            o.append(f'walk {m[1]} '+'+'.join(k));continue
+        m=re.match(r'walk\(([\d.]+)\)$',l,re.I)
+        if m:o.append('go '+m[1]);continue
+        m=re.match(r'(?:hyper)?sleep[ (]\s*(\d+)\)?$',l,re.I)
+        if m:o.append('wait '+m[1]);continue
+        m=re.match(r'send ?\(?"(.*)"\)?$',l,re.I)
+        if m:
+            s=re.sub(r'"\s*(\w+)\s*"',r'\1',m[1])
+            toks=re.findall(r'\{(\w+)(?: (\w+))?\}',s)
+            assert ''.join('{'+a+(' '+b if b else '')+'}' for a,b in toks)==s,(name,s)
+            for a,b in toks:
+                if a.lower() in('rotleft','rotright'): o.append(f'turn {a[3:].lower()} {b or 1}')
+                elif a in K:
+                    if b in('down','up'): o.append(f'{b} {K[a]}')
+                    else: o+= [f'tap {K[a]}']*int(b or 1)
+                else: bad.append((name,l))
+            continue
+        bad.append((name,l))
+    return o
+fields=['sunflower','dandelion','mushroom','blueflower','clover','strawberry','bamboo','spider','pineapple','stump','cactus','pumpkin','pinetree','rose','mountaintop','coconut','pepper']
+for p,fs in(('gtf',fields),('gtc',['clock','treatdis','blueberrydis'])):
+    for f in fs:
+        t=open(f'{N}/paths/{p}-{f}.ahk',encoding='utf-8-sig').read().replace('\r','')
+        m=re.match(r'\s*if \(MoveMethod = "(\w+)"\)\s*\{(.*?)\n\}\s*else\s*\{(.*?)\n\}',t,re.S|re.I)
+        if m:
+            a,b=('cannon','walk') if m[1].lower()=='cannon' else('walk','cannon')
+            v={a:m[2],b:m[3]}
+        else: v={'walk':t}
+        for k,b in v.items():
+            r=conv(b.split('\n'),f+'.'+k)
+            open(f'{out}/routes/{f}.{k}.txt','w').write('\n'.join(r)+'\n')
+print('UNPARSED',bad)
+src=open(N+'/submacros/natro_macro.ahk',encoding='utf-8-sig').read()
+D={}
+for m in re.finditer(r'FieldDefault\["([^"]+)"\] := Map\((.*?)\)\n',src.replace('\r',''),re.S):
+    D[m[1]]={a:(b.strip('"')) for a,b in re.findall(r'"(\w+)", ("[^"]*"|\d+)',m[2])}
+json.dump(D,open(out+'/fields.json','w'),indent=1); print(len(D),D['Sunflower'],D['Clover'],D['Pine Tree'])

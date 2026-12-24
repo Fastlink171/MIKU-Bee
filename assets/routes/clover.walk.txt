@@ -1,0 +1,7 @@
+ramp
+walk 44.75 s+a
+walk 52.5 a
+walk 2.8 s+d
+walk 7.7 s
+walk 20.5 a
+walk 5.5 w

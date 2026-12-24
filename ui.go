@@ -1,0 +1,631 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+)
+
+type wndclass struct {
+	Size, Style            uint32
+	Proc                   uintptr
+	Cls, Wnd               int32
+	Inst, Icon, Cur, Brush uintptr
+	Menu, Name             *uint16
+	IconSm                 uintptr
+}
+type msg struct {
+	H     uintptr
+	M     uint32
+	W, L  uintptr
+	T     uint32
+	X, Y  int32
+	Extra uint32
+}
+type paint struct {
+	DC    uintptr
+	Erase int32
+	R     rect
+	A, B  int32
+	Pad   [32]byte
+}
+
+// The palette: midnight navy, cream paper, lantern gold.
+const (
+	cInk   = 0x0b0f1d // text boxes
+	cPanel = 0x0a0d1a
+	cLine  = 0xd9d3c8
+	cText  = 0xf7f1e6
+	cDim   = 0xc3c6d6
+	cGold  = 0xf0d79b
+	cBad   = 0xffb09c
+	cNight = 0x171b30 // dark text on gold
+	winW   = 1024     // same shape as a 16:9 picture
+	winH   = 576
+)
+
+type hot struct {
+	x, y, w, h int
+	f          func()
+}
+
+type UI struct {
+	h, dc  uintptr
+	b      *Bot
+	up     *Updater
+	cv     Canvas
+	bg     *Pic
+	inks   map[string]*Pic
+	k      float64 // scale for high-DPI screens
+	tab    int
+	hots   []hot
+	hover  int
+	fonts  map[string]uintptr
+	edits  map[string]uintptr
+	mx, my int
+	secs   int
+}
+
+var ui *UI
+
+func bgr(c int) uintptr   { return uintptr(c>>16&255 | c&0xff00 | c&255<<16) }
+func (u *UI) s(v int) int { return int(float64(v)*u.k + .5) }
+
+func (u *UI) font(size, weight int, face string) uintptr {
+	id := fmt.Sprint(size, weight, face)
+	if u.fonts[id] == 0 {
+		u.fonts[id] = call(gdi32, "CreateFontW", uintptr(-u.s(size)), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 4, 0, u16(face))
+	}
+	return u.fonts[id]
+}
+func (u *UI) write(s, face string, x, y, w, h, size, weight, col int, flags uintptr) {
+	r := rect{int32(u.s(x)), int32(u.s(y)), int32(u.s(x + w)), int32(u.s(y + h))}
+	call(gdi32, "SelectObject", u.dc, u.font(size, weight, face))
+	call(gdi32, "SetTextColor", u.dc, bgr(col))
+	call(user32, "DrawTextW", u.dc, u16(s), ^uintptr(0), ptr(&r), flags|0x800) // no & underlines
+}
+func (u *UI) text(s string, x, y, w, h, size, weight, col int, flags uintptr) {
+	u.write(s, "Segoe UI", x, y, w, h, size, weight, col, flags)
+}
+func (u *UI) title(s string, x, y, w, h, size, col int, flags uintptr) {
+	u.write(s, "Milonga", x, y, w, h, size, 400, col, flags)
+}
+
+const (
+	left  = 0x24 | 0x8000 // single line, centered vertically, ends in ...
+	mid   = 0x25 | 0x8000
+	right = 0x26 | 0x8000
+	wrap  = 0x10 | 0x8000
+)
+
+func (u *UI) boxA(x, y, w, h, r, fill int, a float64, line int, la float64) {
+	call(gdi32, "GdiFlush") // let Windows finish its text before we touch pixels
+	X, Y := u.s(x), u.s(y)
+	u.cv.round(X, Y, u.s(x+w)-X, u.s(y+h)-Y, u.s(r), fill, a, line, la)
+}
+func (u *UI) box(x, y, w, h, r, fill, line int) { u.boxA(x, y, w, h, r, fill, 1, line, 1) }
+func (u *UI) panel(x, y, w, h int) {
+	u.ink("vine", x-84, y+h-232, .9) // grows up the side, behind the panel
+	u.boxA(x, y, w, h, 16, cPanel, .76, cLine, .22)
+	u.ink("comb", x+w-152, y+1, .55)
+}
+func (u *UI) over(x, y, w, h int) bool {
+	return u.mx >= u.s(x) && u.mx < u.s(x+w) && u.my >= u.s(y) && u.my < u.s(y+h)
+}
+func (u *UI) ink(name string, x, y int, a float64) {
+	call(gdi32, "GdiFlush")
+	if u.inks[name] == nil {
+		u.inks[name] = ink(name, u.k)
+	}
+	u.cv.put(u.inks[name], u.s(x), u.s(y), a)
+}
+
+// heading is a storybook title.
+func (u *UI) heading(s string, x, y int) {
+	u.title(s, x, y, 330, 30, 20, cText, left)
+}
+func (u *UI) button(s string, x, y, w, h int, main bool, f func()) {
+	fill, a, line, la, col := 0xffffff, .07, cLine, .3, cText
+	if u.over(x, y, w, h) {
+		a, line, la = .16, cGold, .9
+	}
+	if main {
+		fill, a, line, la, col = cGold, 1, cGold, 1, cNight
+		if u.over(x, y, w, h) {
+			fill, line = 0xffecbf, 0xffecbf
+		}
+	}
+	u.boxA(x, y, w, h, 9, fill, a, line, la)
+	u.text(s, x+4, y, w-8, h, 13, 600, col, mid)
+	u.hots = append(u.hots, hot{x, y, w, h, f})
+}
+func (u *UI) toggle(on bool, title, note string, x, y, w int, f func()) {
+	h, ty := 30, y+6
+	if note != "" {
+		h = 42
+	}
+	fill, a, dot, dx := 0xffffff, .18, cDim, x+3
+	if on {
+		fill, a, dot, dx = cGold, 1, cNight, x+17
+	}
+	u.boxA(x, ty, 32, 18, 9, fill, a, fill, a)
+	u.box(dx, ty+3, 12, 12, 6, dot, dot)
+	u.text(title, x+42, y+3, w-42, 24, 14, 600, cText, left)
+	if note != "" {
+		u.text(note, x+42, y+24, w-42, 18, 12, 400, cDim, left)
+	}
+	u.hots = append(u.hots, hot{x, y, w, h, f})
+}
+
+// para writes wrapped text and says how tall it came out.
+func (u *UI) para(s string, x, y, w, room, size, col int) int {
+	r := rect{0, 0, int32(u.s(w)), 0}
+	call(gdi32, "SelectObject", u.dc, u.font(size, 400, "Segoe UI"))
+	call(user32, "DrawTextW", u.dc, u16(s), ^uintptr(0), ptr(&r), 0x10|0x400|0x800)
+	h := int(math.Ceil(float64(r.B) / u.k))
+	if h > room {
+		return -1
+	}
+	u.text(s, x, y, w, h+2, size, 400, col, 0x10)
+	return h
+}
+
+func (u *UI) draw() {
+	b := u.b
+	c := b.cfg()
+	b.mu.Lock()
+	status, why, bag, sp, bags, probs, t0 := b.Status, b.Why, b.Bag, b.SpeedNow, b.Bags, b.Problems, b.Started
+	log := append([]string(nil), b.Log[max(0, len(b.Log)-40):]...)
+	mem := b.view_
+	b.mu.Unlock()
+	run := b.running.Load()
+	u.hots = u.hots[:0]
+	copy(u.cv.px, u.bg.px)
+	call(gdi32, "SetBkMode", u.dc, 1)
+	next, note, busy := u.up.state()
+
+	u.ink("title", 24, 0, 1)
+	u.title("MIKU Bee", 28, 14, 230, 54, 42, cText, left)
+	for i, n := range tabNames {
+		x := 604 + i*76
+		col := cDim
+		if u.tab == i || u.over(x, 14, 72, 44) {
+			col = cText
+		}
+		u.text(n, x, 18, 72, 34, 14, 600, col, mid)
+		if u.tab == i {
+			u.ink("tab", x+12, 47, 1)
+		}
+		u.hots = append(u.hots, hot{x, 14, 72, 44, func() { u.show(i) }})
+	}
+	if run {
+		u.button("Stop  F8", 916, 18, 84, 34, true, b.stop)
+	} else {
+		u.button("Start  F6", 916, 18, 84, 34, true, func() { u.commit(); b.start() })
+	}
+	if next != nil && !busy && u.tab != 3 {
+		u.button("Update to "+next.Version, 28, 520, 150, 34, true, u.update)
+	}
+
+	switch u.tab {
+	case 0:
+		const x, w = 684, 296 // the panel's inside
+		u.panel(664, 72, 336, 484)
+		u.title(status, x, 82, w, 40, 26, cText, left)
+		y := 126
+		if why == "" && len(log) == 0 {
+			why = "Stand on your hive in Bee Swarm, then press Check my setup."
+		}
+		if h := u.para(why, x, y, w, 80, 14, cDim); h > 0 {
+			y += h
+		}
+		y += 14
+		bt := "not seen yet"
+		if bag >= 0 {
+			bt = fmt.Sprintf("%.0f%%", bag)
+		}
+		u.ink("honey", x-2, y, 1)
+		u.text("Bag", x+24, y, 80, 20, 13, 600, cText, left)
+		u.text(bt, x+100, y, w-100, 20, 13, 600, cText, right)
+		u.boxA(x, y+24, w, 8, 4, 0xffffff, .16, 0xffffff, 0)
+		if bag >= 2 {
+			u.box(x, y+24, int(max(8, float64(w)*bag/100)), 8, 4, cGold, cGold)
+		}
+		y += 46
+		dur := "0m"
+		if run && !t0.IsZero() {
+			d := time.Since(t0)
+			if dur = fmt.Sprintf("%dm", int(d.Minutes())); d >= time.Hour {
+				dur = fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
+			}
+		}
+		st := "-"
+		if sp > 0 {
+			st = fmt.Sprintf("%.1f", sp)
+		}
+		for i, v := range [][2]string{{"Running", dur}, {"Full bags", strconv.Itoa(bags)}, {"Problems", strconv.Itoa(probs)}, {"Speed", st}} {
+			u.text(v[1], x+i*76, y, 74, 24, 17, 600, cText, left)
+			u.text(v[0], x+i*76, y+23, 74, 18, 12, 400, cDim, left)
+		}
+		y += 52
+		u.ink("divider", x-2, y-7, .9)
+		y += 14
+		for i := len(log) - 1; i >= 0; i-- { // newest first
+			col := cDim
+			if i == len(log)-1 {
+				col = cText
+			}
+			if strings.Contains(log[i], "Something went wrong") || strings.Contains(log[i], "Fix this") || strings.Contains(log[i], "Test failed") {
+				col = cBad
+			}
+			if y > 480 {
+				break
+			}
+			h := u.para(log[i][10:], x, y, w, 500-y, 13, col)
+			if h < 0 {
+				break
+			}
+			y += h + 5
+		}
+		u.button("Check my setup", x, 508, 144, 34, false, func() { u.commit(); b.test(b.checkSetup) })
+		u.button("Problem pictures", x+152, 508, 144, 34, false, func() { openURL(filepath.Join(dataDir(), "problems")) })
+	case 1:
+		u.panel(604, 72, 396, 484)
+		u.text("Tick what you've unlocked. I'll try each one and favor the best.", 622, 82, 362, 22, 12, 400, cDim, left)
+		for i, f := range fieldList {
+			x, y := 622+(i%2)*184, 108+(i/2)*42
+			m, t := mem[f.Key], ""
+			if f.Need != "" {
+				t = f.Need + "+ bees"
+			}
+			if m.Trips > 0 {
+				t = fmt.Sprintf("%.1f%%/min, %d/%d", m.Rate, m.Trips-m.Fails, m.Trips)
+			}
+			u.toggle(c.Fields[f.Key], f.Name, "", x, y, 138, func() { b.edit(func(c *Config) { c.Fields[f.Key] = !c.Fields[f.Key] }) })
+			u.text(t, x+42, y+23, 100, 15, 11, 400, cDim, left)
+			u.button("Test", x+139, y+3, 38, 24, false, func() { u.commit(); u.show(0); b.test(func() { b.testTrip(f.Key) }) })
+		}
+		u.button("Forget results", 806+8, 108+8*42+3, 166, 26, false, func() {
+			if !b.running.Load() {
+				b.mem = newMemory()
+				b.remember()
+			}
+		})
+		u.toggle(c.Learn, "Pick the best field by itself", "Off means it takes turns between ticked fields", 622, 500, 360, func() { b.edit(func(c *Config) { c.Learn = !c.Learn }) })
+	case 2:
+		u.panel(604, 72, 396, 484)
+		u.ink("bee", 916, 500, .9)
+		u.heading("Your character", 624, 80)
+		u.label("Walk speed", "From the game's settings, with no buffs on", 624, 114)
+		u.label("Hive slot, 1 to 6", "1 is the closest hive to the red cannon", 624, 160)
+		u.label("Longest stay in a field, minutes", "It leaves sooner when the bag is full", 624, 206)
+		u.text("Sprinkler", 624, 254, 200, 30, 14, 600, cText, left)
+		u.button(sprinklers[c.Sprinkler], 892, 254, 88, 30, false, func() { b.edit(func(c *Config) { c.Sprinkler = (c.Sprinkler + 1) % len(sprinklers) }) })
+		u.toggle(c.Cannon, "I have the red cannon and a glider", "Faster trips. Leave off if you're missing either", 624, 296, 356, func() { b.edit(func(c *Config) { c.Cannon = !c.Cannon }) })
+		u.heading("Free stuff to collect", 624, 358)
+		for i, ch := range choreList {
+			u.toggle(c.Chores[ch.Key], ch.Name, "", 624, 394+i*36, 356, func() { b.edit(func(c *Config) { c.Chores[ch.Key] = !c.Chores[ch.Key] }) })
+		}
+	case 3:
+		u.panel(604, 72, 396, 484)
+		u.ink("bee", 916, 440, .9)
+		u.toggle(c.PauseOnTouch, "Pause when I use the PC", "Lets go the moment you touch mouse or keyboard", 624, 82, 356, func() { b.edit(func(c *Config) { c.PauseOnTouch = !c.PauseOnTouch }) })
+		u.toggle(c.AwayStart, "Start by itself when I'm away", "Only if Bee Swarm is already open", 624, 130, 356, func() { b.edit(func(c *Config) { c.AwayStart = !c.AwayStart }) })
+		u.label("Minutes that count as away", "Used by both options above", 624, 180)
+		u.toggle(c.Rejoin, "Rejoin after a disconnect", "Reopens Roblox, then claims a hive", 624, 228, 356, func() { b.edit(func(c *Config) { c.Rejoin = !c.Rejoin }) })
+		u.label("Private server link", "Optional. Leave empty to use public servers", 624, 278)
+		u.heading("Background", 624, 362)
+		u.button("Change picture", 624, 396, 130, 32, false, u.pickPicture)
+		if c.Picture != "" {
+			u.button("Original", 762, 396, 90, 32, false, func() { u.setPicture("") })
+		}
+		u.heading("Updates", 624, 440)
+		if note == "" {
+			note = "Version " + version
+		}
+		u.text(note, 624, 470, 356, 22, 12, 400, cDim, left)
+		if next != nil && !busy {
+			u.button("Update to "+next.Version, 624, 500, 150, 34, true, u.update)
+		} else {
+			u.button("Check for updates", 624, 500, 150, 34, false, func() { go u.up.check() })
+		}
+		u.button("Open app folder", 782, 500, 130, 34, false, func() { openURL(dataDir()) })
+	}
+	if u.tab >= 2 {
+		for _, r := range editSpots { // frames for the text boxes
+			if r.tab == u.tab {
+				u.boxA(r.x-8, r.y-4, r.w+16, 30, 7, cInk, 1, cLine, .35)
+			}
+		}
+	}
+}
+
+var tabNames = []string{"Home", "Fields", "Settings", "App"}
+
+func (u *UI) label(s, n string, x, y int) {
+	u.text(s, x, y, 260, 22, 14, 600, cText, left)
+	u.text(n, x, y+20, 262, 18, 12, 400, cDim, left)
+}
+
+// ---- text boxes on the Settings tab ----
+
+var editSpots = map[string]struct{ tab, x, y, w int }{
+	"speed": {2, 916, 122, 56}, "slot": {2, 916, 168, 56}, "mins": {2, 916, 214, 56}, "idle": {3, 916, 188, 56}, "server": {3, 632, 324, 340}}
+
+func (u *UI) setPicture(path string) {
+	p, err := background(path, u.cv.W, u.cv.H)
+	if err != nil {
+		u.b.say("That picture didn't open", "Try a .png or .jpg")
+		return
+	}
+	u.bg = p
+	if path != u.b.cfg().Picture {
+		u.b.edit(func(c *Config) { c.Picture = path })
+	}
+	u.b.dirty()
+}
+
+type openName struct {
+	Size                   uint32
+	Owner, Inst            uintptr
+	Filter, Custom         uintptr
+	CustomLen, FilterIndex uint32
+	File                   uintptr
+	FileLen                uint32
+	Title                  uintptr
+	TitleLen               uint32
+	Dir, Caption           uintptr
+	Flags                  uint32
+	Off, ExtOff            uint16
+	Ext, Data, Hook, Tmpl  uintptr
+	Res                    uintptr
+	Res2, FlagsEx          uint32
+}
+
+func (u *UI) pickPicture() {
+	buf := make([]uint16, 1024)
+	fl := append(utf16.Encode([]rune("Pictures\x00*.png;*.jpg;*.jpeg\x00\x00")), 0)
+	o := openName{Owner: u.h, Filter: ptr(&fl[0]), File: ptr(&buf[0]), FileLen: 1024, Flags: 0x81808}
+	o.Size = uint32(unsafe.Sizeof(o))
+	if call(syscall.NewLazyDLL("comdlg32.dll"), "GetOpenFileNameW", ptr(&o)) == 0 {
+		return
+	}
+	// keep a copy, so moving the original doesn't break the look
+	src := syscall.UTF16ToString(buf)
+	raw, err := os.ReadFile(src)
+	dst := filepath.Join(dataDir(), "background"+strings.ToLower(filepath.Ext(src)))
+	if err != nil || os.WriteFile(dst, raw, 0o644) != nil {
+		u.b.say("That picture didn't open", "Try a .png or .jpg")
+		return
+	}
+	u.setPicture(dst)
+}
+
+func (u *UI) update() {
+	u.commit()
+	u.b.stop()
+	go func() {
+		for i := 0; i < 200 && u.b.running.Load(); i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		u.up.install(func(exe string) error {
+			if err := relaunch(exe); err != nil {
+				return err
+			}
+			call(user32, "PostMessageW", u.h, 0x10, 0, 0)
+			return nil
+		})
+	}()
+}
+
+func (u *UI) makeEdits() {
+	for n, r := range editSpots {
+		h := call(user32, "CreateWindowExW", 0, u16("EDIT"), 0, 0x40000080, uintptr(u.s(r.x)), uintptr(u.s(r.y)), uintptr(u.s(r.w)), uintptr(u.s(22)), u.h, 0, 0, 0)
+		call(user32, "SendMessageW", h, 0x30, u.font(15, 400, "Segoe UI"), 1)
+		u.edits[n] = h
+	}
+}
+func (u *UI) fill() {
+	c := u.b.cfg()
+	set := func(n, v string) { call(user32, "SetWindowTextW", u.edits[n], u16(v)) }
+	set("speed", strconv.FormatFloat(c.WalkSpeed, 'f', -1, 64))
+	set("slot", strconv.Itoa(c.HiveSlot))
+	set("mins", strconv.Itoa(c.FieldMins))
+	set("idle", strconv.Itoa(c.IdleMins))
+	set("server", c.Server)
+}
+func (u *UI) commit() {
+	if u.tab < 2 {
+		return
+	}
+	get := func(n string) string {
+		b := make([]uint16, 512)
+		k := call(user32, "GetWindowTextW", u.edits[n], ptr(&b[0]), 512)
+		return strings.TrimSpace(syscall.UTF16ToString(b[:k]))
+	}
+	u.b.edit(func(c *Config) {
+		if v, e := strconv.ParseFloat(strings.ReplaceAll(get("speed"), ",", "."), 64); e == nil {
+			c.WalkSpeed = v
+		}
+		if v, e := strconv.Atoi(get("slot")); e == nil {
+			c.HiveSlot = v
+		}
+		if v, e := strconv.Atoi(get("mins")); e == nil {
+			c.FieldMins = v
+		}
+		if v, e := strconv.Atoi(get("idle")); e == nil {
+			c.IdleMins = v
+		}
+		c.Server = get("server")
+	})
+	u.fill()
+}
+func (u *UI) show(tab int) {
+	u.commit()
+	u.tab = tab
+	if tab >= 2 {
+		u.fill()
+	}
+	for n, e := range u.edits {
+		v := uintptr(0)
+		if editSpots[n].tab == tab {
+			v = 5
+		}
+		call(user32, "ShowWindow", e, v)
+	}
+	call(user32, "SetFocus", u.h)
+	u.b.dirty()
+}
+
+func proc(h uintptr, m uint32, w, l uintptr) uintptr {
+	u := ui
+	switch m {
+	case 0x0F: // paint, drawn off-screen first so it never flickers
+		var p paint
+		dc := call(user32, "BeginPaint", h, ptr(&p))
+		if u != nil && u.bg != nil {
+			u.draw()
+			call(gdi32, "BitBlt", dc, 0, 0, uintptr(u.cv.W), uintptr(u.cv.H), u.dc, 0, 0, 0xCC0020)
+		}
+		call(user32, "EndPaint", h, ptr(&p))
+		return 0
+	case 0x14:
+		return 1
+	case 0x200:
+		u.mx, u.my = int(int16(l)), int(int16(l>>16))
+		at := -1
+		for i, a := range u.hots {
+			if u.over(a.x, a.y, a.w, a.h) {
+				at = i
+				break
+			}
+		}
+		if at != u.hover { // only redraw when something actually lights up
+			u.hover = at
+			call(user32, "InvalidateRect", h, 0, 0)
+		}
+	case 0x201:
+		u.mx, u.my = int(int16(l)), int(int16(l>>16))
+		for _, a := range u.hots {
+			if u.over(a.x, a.y, a.w, a.h) {
+				if u.tab >= 2 && a.y > 60 {
+					u.commit()
+				}
+				a.f()
+				break
+			}
+		}
+		call(user32, "InvalidateRect", h, 0, 0)
+	case 0x113: // once a second
+		if u.b.running.Load() && call(user32, "IsIconic", h) == 0 {
+			call(user32, "InvalidateRect", h, 0, 0)
+		}
+		if u.secs++; u.secs%(6*3600) == 0 {
+			go u.up.check()
+		}
+		c := u.b.cfg()
+		if c.AwayStart && !u.b.running.Load() && tick()-lastInputTick() > uint32(c.IdleMins*60000) && findRoblox() != 0 {
+			u.b.say("You're away", "Starting by myself")
+			u.b.start()
+		}
+	case 0x312:
+		if w == 1 {
+			u.commit()
+			u.b.start()
+		} else {
+			u.b.stop()
+		}
+	case 0x133: // colors inside the text boxes
+		call(gdi32, "SetTextColor", w, bgr(cText))
+		call(gdi32, "SetBkColor", w, bgr(cInk))
+		return editBrush
+	case 0x10:
+		u.commit()
+		u.b.stop()
+		for i := 0; i < 100 && u.b.running.Load(); i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		call(user32, "DestroyWindow", h)
+		return 0
+	case 0x02:
+		call(user32, "PostQuitMessage", 0)
+		return 0
+	}
+	return call(user32, "DefWindowProcW", h, uintptr(m), w, l)
+}
+
+var editBrush uintptr
+
+func main() {
+	runtime.LockOSThread()
+	debug.SetGCPercent(40)                                     // stay small next to your games
+	call(user32, "SetProcessDpiAwarenessContext", ^uintptr(3)) // per-monitor aware
+	b := newBot()
+	k := float64(call(user32, "GetDpiForSystem")) / 96
+	if k < 1 {
+		k = 1
+	}
+	ui = &UI{b: b, k: k, fonts: map[string]uintptr{}, edits: map[string]uintptr{}, inks: map[string]*Pic{}, hover: -1, up: &Updater{dirty: func() {}}}
+	W, H := ui.s(winW), ui.s(winH)
+	ttf, _ := assets.ReadFile("assets/ui/milonga.ttf") // travels with the app, nothing to install
+	fonts := new(uint32)
+	call(gdi32, "AddFontMemResourceEx", ptr(&ttf[0]), uintptr(len(ttf)), 0, ptr(fonts))
+	ui.dc = call(gdi32, "CreateCompatibleDC", 0)
+	_, px := dib(ui.dc, W, H)
+	ui.cv = Canvas{W, H, px, ui.dc}
+	for _, p := range []string{b.cfg().Picture, ""} { // yours, then the original
+		if ui.bg == nil {
+			ui.bg, _ = background(p, W, H)
+		}
+	}
+	if ui.bg == nil {
+		ui.bg = plain(W, H)
+	}
+	editBrush = call(gdi32, "CreateSolidBrush", bgr(cInk))
+	inst := call(kernel32, "GetModuleHandleW", 0)
+	name, _ := syscall.UTF16PtrFromString("MikuBeeWindow")
+	icon := call(user32, "LoadIconW", inst, 1)
+	wc := wndclass{Size: 80, Proc: syscall.NewCallback(proc), Inst: inst, Name: name, Icon: icon, IconSm: icon, Cur: call(user32, "LoadCursorW", 0, 32512)}
+	call(user32, "RegisterClassExW", ptr(&wc))
+	const style = 0x02CA0000 // fixed-size window with minimize and close
+	r := rect{0, 0, int32(ui.s(winW)), int32(ui.s(winH))}
+	call(user32, "AdjustWindowRectEx", ptr(&r), style, 0, 0)
+	ui.h = call(user32, "CreateWindowExW", 0, ptr(name), u16("MIKU Bee"), style, 0x80000000, 0x80000000, uintptr(r.R-r.L), uintptr(r.B-r.T), 0, 0, inst, 0)
+	if ui.h == 0 {
+		os.Exit(1)
+	}
+	ui.makeEdits()
+	ui.fill()
+	b.dirty = func() { call(user32, "InvalidateRect", ui.h, 0, 0) }
+	ui.up.dirty = b.dirty
+	go func() { cleanOld(); ui.up.check() }()
+	call(user32, "RegisterHotKey", ui.h, 1, 0x4000, 0x75)
+	call(user32, "RegisterHotKey", ui.h, 2, 0x4000, 0x77)
+	call(user32, "SetTimer", ui.h, 1, 1000, 0)
+	call(user32, "ShowWindow", ui.h, 5)
+	devHooks()
+	var m msg
+	for int32(call(user32, "GetMessageW", ptr(&m), 0, 0, 0)) > 0 {
+		call(user32, "TranslateMessage", ptr(&m))
+		call(user32, "DispatchMessageW", ptr(&m))
+	}
+}
+
+// devHooks lets the automated tests open a given tab.
+func devHooks() {
+	if t := os.Getenv("MIKU_TAB"); t != "" {
+		ui.show(atoi(t))
+	}
+	if os.Getenv("MIKU_GO") != "" {
+		ui.b.start()
+	}
+}

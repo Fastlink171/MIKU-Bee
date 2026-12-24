@@ -1,0 +1,12 @@
+ramp
+walk 67.5 s+a
+turn right 4
+walk 30 w
+walk 20 w+d
+turn right 2
+walk 43.5 w
+walk 18 d
+walk 6 w
+turn left 2
+walk 65.5 w
+walk 1.5 d

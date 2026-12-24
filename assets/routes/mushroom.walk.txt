@@ -1,0 +1,4 @@
+ramp
+walk 36 s+a
+turn right 4
+walk 31.5 w

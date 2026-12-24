@@ -1,0 +1,4 @@
+ramp
+walk 39 s+a
+walk 14 a
+turn left 2
