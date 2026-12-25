@@ -21,7 +21,7 @@ func (b *Bot) check() {
 	if b.stopping.Load() {
 		panic(stopSig{})
 	}
-	if b.cfg().PauseOnTouch && b.humanTouched() {
+	if b.cfg().PauseOnTouch && b.humanTouched() && time.Now().After(b.quietTil) {
 		panic(takeoverSig{})
 	}
 }

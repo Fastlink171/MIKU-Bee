@@ -1,1 +1,1 @@
-{"version":"0.2.2","file":"MIKU-Bee-0.2.2.exe","sha256":"5703640211fe6fdd41850a5b5087216ce208f45863b4889388fcc5ce0df823cc","size":8045056,"notes":"Fixes finding the pollen bar, haste numbers and prompts"}
+{"version":"0.2.3","file":"MIKU-Bee-0.2.3.exe","sha256":"3b846f3d75377664308f69a3be1373cf885c211c266211c90782e139eececd59","size":8049664,"notes":"Reads an empty bag, your hive message and which way you face"}

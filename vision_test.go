@@ -93,7 +93,7 @@ func TestBag(t *testing.T) {
 			t.Errorf("%d%% read as %.1f", c.pct, v)
 		}
 	}
-	for _, c := range [][3]int{{0, 0, 0}, {255, 255, 255}, {0x12, 0x15, 0x17}, {60, 60, 200}} {
+	for _, c := range [][3]int{{0, 0, 0}, {255, 255, 255}, {0x12, 0x15, 0x17}, {60, 60, 200}, {222, 221, 220}} {
 		if v := bagPercent(c[0], c[1], c[2]); v != -1 {
 			t.Errorf("%v should be unreadable, got %.1f", c, v)
 		}
@@ -190,19 +190,46 @@ func TestNewer(t *testing.T) {
 	}
 }
 
-func TestNoFalsePrompt(t *testing.T) {
-	f, err := os.Open("testdata/field.png")
+func shotFile(t *testing.T, name string) func(x, y, w, h int) *Img {
+	f, err := os.Open("testdata/" + name + ".png")
 	if err != nil {
 		t.Skip("no screenshot here")
 	}
 	src, _ := png.Decode(f)
 	f.Close()
 	full := fromGo(src)
-	m := blank(400, 125, 0)
-	for y := 0; y < 125; y++ {
-		copy(m.P[y*1600:(y+1)*1600], full.P[((22+y)*full.W+full.W/2-200)*4:])
+	return func(x, y, w, h int) *Img {
+		m := blank(w, h, 0)
+		for yy := 0; yy < h; yy++ {
+			copy(m.P[yy*w*4:(yy+1)*w*4], full.P[((y+yy)*full.W+x)*4:])
+		}
+		return m
 	}
-	if m.eButton() || m.has("redcannon", 2) || m.has("makehoney", 2) {
+}
+
+func TestNoFalsePrompt(t *testing.T) {
+	cut := shotFile(t, "field")
+	m := cut(760, 22, 400, 125)
+	if m.eButton() || m.blueBox() || m.has("redcannon", 2) || m.has("makehoney", 2) {
 		t.Error("saw a prompt that isn't there")
+	}
+	t.Logf("gold in the field %.2f", cut(960-274, 122, 548, 252).gold())
+}
+
+func TestAtHive(t *testing.T) {
+	for _, n := range []string{"hive1", "hive2"} {
+		cut := shotFile(t, n)
+		off, ok := cut(980, 0, 90, 100).hudOffset()
+		if !ok || off != 22 {
+			t.Fatal(n, "bar", off, ok)
+		}
+		if v := bagPercent(cut(1022, off+6, 1, 1).at(0, 0)); v != 0 {
+			t.Error(n, "empty bag read as", v)
+		}
+		if !cut(760, off, 400, 125).blueBox() {
+			t.Error(n, "missed the hive message")
+		}
+		v, why := Speed{Base: 20}.now(cut(0, off+48, 1920, 30))
+		t.Logf("%s: speed %.1f%s, gold %.2f", n, v, why, cut(960-274, off+100, 548, 252).gold())
 	}
 }

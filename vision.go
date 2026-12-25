@@ -205,7 +205,7 @@ func (m *Img) hudOffset() (int, bool) {
 			return false
 		}
 		r, g, b := m.at(x, y)
-		return min(r, g, b) >= 140 && max(r, g, b)-min(r, g, b) <= 40
+		return min(r, g, b) >= 185 // white at 80%, so whatever is behind can only tint it
 	}
 	inBar := func(y int) bool {
 		r, g, b := m.at(bar, y)
@@ -244,6 +244,9 @@ var bagCurve = []struct{ pct, r, g, b int }{
 // bagPercent turns the bar color into 0..100, or -1 if the color is not
 // anywhere on the curve (something is covering the bar).
 func bagPercent(r, g, b int) float64 {
+	if min(r, g, b) >= 86 && max(r, g, b) <= 130 && max(r, g, b)-min(r, g, b) <= 34 {
+		return 0 // no color at all: the empty bar is see-through gray
+	}
 	best, pct := math.MaxFloat64, -1.0
 	for i := 0; i+1 < len(bagCurve); i++ {
 		a, c := bagCurve[i], bagCurve[i+1]
@@ -255,7 +258,7 @@ func bagPercent(r, g, b int) float64 {
 			best, pct = d, float64(a.pct)+t*float64(c.pct-a.pct)
 		}
 	}
-	if best > 18*18 {
+	if best > 24*24 {
 		return -1
 	}
 	return pct
@@ -402,6 +405,51 @@ func (m *Img) eButton() bool {
 		return false
 	}
 	return m.has("e_button", 2) || m.countBlocks(0xeeeef2, 7, 46, 4, 1) > 0
+}
+
+// blueBox spots the see-through blue message box under the honey bar, in a
+// 400x125 view that starts at the bar's height. Any message counts.
+func (m *Img) blueBox() bool {
+	if m == nil || m.H < 72 || m.W < 270 {
+		return false
+	}
+	scan := func(y0, y1 int) (blue, fits float64) {
+		n := 0.0
+		for y := y0; y < y1; y++ {
+			for x := m.W/2 - 60; x < m.W/2+60; x++ {
+				r, g, b := m.at(x, y)
+				n++
+				if b >= 165 && b-r >= 75 && b-g >= 30 {
+					blue++
+				}
+				if b >= 165 && b >= r-4 && b >= g-8 { // blue, or the white letters
+					fits++
+				}
+			}
+		}
+		return blue / n, fits / n
+	}
+	blue, fits := scan(44, 70)
+	gap, _ := scan(36, 39) // open sky would be blue above the box too
+	return blue >= .3 && fits >= .8 && gap < .5
+}
+
+// gold is how much of a view is hive colored, 0 to 1.
+func (m *Img) gold() float64 {
+	if m == nil {
+		return 0
+	}
+	n, all := 0, 0
+	for y := 0; y < m.H; y += 3 {
+		for x := 0; x < m.W; x += 3 {
+			r, g, b := m.at(x, y)
+			all++
+			if r >= 90 && g*100 >= r*50 && g*100 <= r*95 && b*100 <= r*35 {
+				n++
+			}
+		}
+	}
+	return float64(n) / float64(all)
 }
 
 func flat(m *Img, x, y, w, rgb, tol int) bool {

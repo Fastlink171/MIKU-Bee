@@ -36,6 +36,9 @@ type Bot struct {
 	atHive   bool
 	misses   int // resets that did not find the hive
 	oops     int // surprises in a row
+	sawGold  string
+	quietTil time.Time // ignore the mouse until then
+	oneJob   bool
 	field    map[string]map[string]string
 
 	// for the window
@@ -180,7 +183,7 @@ func (b *Bot) prompt() *Img { w, _ := b.size(); return b.view(w/2-200, b.off, 40
 
 func (b *Bot) hivePrompt() bool {
 	m := b.prompt()
-	return m.has("makehoney", 2) || m.has("collectpollen", 2) || m.has("colhey", 5) || m.eButton()
+	return m.has("makehoney", 2) || m.has("collectpollen", 2) || m.has("colhey", 5) || m.eButton() || m.blueBox()
 }
 func (b *Bot) bag() float64 {
 	w, _ := b.size()
@@ -254,6 +257,7 @@ func (b *Bot) live(job func()) {
 	b.mu.Unlock()
 	b.atHive, b.misses, b.oops, b.humanN = false, 0, 0, 0
 	b.lastSeen, b.lastSent = lastInputTick(), tick()
+	b.oneJob, b.quietTil = job != nil, time.Now().Add(3*time.Second)
 	for {
 		done, again := b.safely(func() {
 			if job != nil {
@@ -283,6 +287,11 @@ func (b *Bot) safely(f func()) (done, again bool) {
 			b.say("Stopped", "")
 			done = true
 		case takeoverSig:
+			if b.oneJob { // a test is over when you take the mouse, no waiting around
+				b.say("Test stopped", "You used the mouse or keyboard. Hands off during a test, then try again")
+				done = true
+				return
+			}
 			done = b.waitForYou()
 			again = true
 		case lostSig:
@@ -313,7 +322,7 @@ func (b *Bot) nap(d time.Duration) bool { // like sleep, but reports stop instea
 func (b *Bot) waitForYou() bool {
 	b.humanN = 0
 	c := b.cfg()
-	b.say("Paused, you're using the PC", fmt.Sprintf("I'll carry on after %d min without mouse or keyboard", c.IdleMins))
+	b.say("Paused", fmt.Sprintf("You're using the PC. I'll carry on after %d min without mouse or keyboard", c.IdleMins))
 	for {
 		if b.nap(500 * time.Millisecond) {
 			return true
@@ -757,7 +766,7 @@ func (b *Bot) goHome() {
 	for {
 		if b.misses >= 5 {
 			b.misses = 0
-			b.say("Can't find the hive", "Five tries didn't work, so I'm rejoining")
+			b.say("Can't find the hive", "Five tries didn't work, so I'm rejoining. I saw "+b.sawGold)
 			b.rejoin()
 			return
 		}
@@ -805,6 +814,21 @@ func (b *Bot) atSpawn(w, h int) bool {
 }
 
 func (b *Bot) faceHive(w, h int) bool {
+	if b.hivePrompt() { // standing on our pad: the hive fills the view on one side only
+		look := func() float64 { b.ms(300); return b.view(w/2-w/7, b.off+100, 2*w/7, h/4).gold() }
+		one := look()
+		b.taps("right", 4)
+		two := look()
+		b.sawGold = fmt.Sprintf("%.0f%% and %.0f%% gold", one*100, two*100)
+		if max(one, two) >= .25 && max(one, two) >= 1.4*min(one, two) {
+			if one > two {
+				b.taps("right", 4)
+			}
+			b.taps("o", 5)
+			return true
+		}
+		b.taps("right", 4)
+	}
 	low := false
 	for i := 0; i < 4; i++ {
 		b.ms(270)
@@ -829,9 +853,9 @@ func (b *Bot) faceHive(w, h int) bool {
 }
 
 func (b *Bot) convert() {
-	e := func() bool { w, _ := b.size(); return b.view(w/2-200, b.off+36, 400, 120).eButton() }
-	if !e() {
-		return
+	offer := func() bool { w, _ := b.size(); return b.view(w/2-200, b.off+36, 400, 120).eButton() }
+	if !b.hivePrompt() || (b.bag() <= 2 && !offer()) {
+		return // nothing to turn into honey
 	}
 	balloon := time.Since(b.mem.Balloon) > 45*time.Minute
 	why := "Emptying the bag"
@@ -842,7 +866,7 @@ func (b *Bot) convert() {
 	start, last, lastAt, empty := time.Now(), b.bag(), time.Now(), 0
 	var pressed time.Time
 	for {
-		if b.prompt().has("makehoney", 2) || (last > 2 && time.Since(lastAt) > 4*time.Second && time.Since(pressed) > 8*time.Second) {
+		if b.prompt().has("makehoney", 2) || (last > 2 && (pressed.IsZero() || time.Since(lastAt) > 4*time.Second && time.Since(pressed) > 8*time.Second)) {
 			b.press("e", 100) // it says Make Honey, or the bag just isn't going down
 			pressed = time.Now()
 		}
@@ -850,17 +874,16 @@ func (b *Bot) convert() {
 		if b.disconnected() {
 			b.lost("got disconnected while converting")
 		}
-		if !e() {
-			b.mem.Balloon = time.Now()
-			return
-		}
 		v := b.bag()
 		if v >= 0 && v < 2 {
 			empty++
 		} else {
 			empty = 0
 		}
-		if empty >= 3 && !balloon {
+		if empty >= 3 && (!balloon || !offer()) {
+			if balloon {
+				b.mem.Balloon = time.Now()
+			}
 			return
 		}
 		if math.Abs(v-last) > 0.8 || empty > 0 {
@@ -884,7 +907,7 @@ func (b *Bot) toRamp() {
 // toCannon hops onto the ramp and walks until it actually sees the cannon prompt.
 func (b *Bot) toCannon() {
 	away := false // once we're off the hive pads, the only prompt here is the cannon's
-	see := func() bool { m := b.prompt(); return m.has("redcannon", 2) || (away && m.eButton()) }
+	see := func() bool { m := b.prompt(); return m.has("redcannon", 2) || (away && (m.eButton() || m.blueBox())) }
 	b.down("space")
 	b.down("d")
 	b.ms(100)
@@ -1018,7 +1041,8 @@ func (b *Bot) claimHive(want int) {
 
 func (b *Bot) checkSetup() {
 	bad := 0
-	defer func() { // keep what I saw, it's the quickest way to fix a wrong reading
+	b.quietTil = time.Now().Add(time.Minute) // looking doesn't need the mouse
+	defer func() {                           // keep what I saw, it's the quickest way to fix a wrong reading
 		if x, y, w, h := clientRect(b.hwnd); w > 0 {
 			if m, err := grab(x, y, w, h); err == nil {
 				m.savePNG(filepath.Join(dataDir(), "problems", "check.png"))
