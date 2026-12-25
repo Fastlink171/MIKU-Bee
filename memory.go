@@ -19,7 +19,7 @@ type Config struct {
 	Fields       map[string]bool `json:"fields"`
 	Chores       map[string]bool `json:"chores"`
 	Learn        bool            `json:"learn"`
-	PauseOnTouch bool            `json:"pauseOnTouch"`
+	PauseOnTouch bool            `json:"pauseWhenUsed"`
 	AwayStart    bool            `json:"awayStart"`
 	Rejoin       bool            `json:"rejoin"`
 	IdleMins     int             `json:"idleMins"`
@@ -48,7 +48,7 @@ type Quest struct {
 
 func defaultConfig() Config {
 	return Config{WalkSpeed: 16, HiveSlot: 1, Sprinkler: 1, Cannon: true, Fields: map[string]bool{"sunflower": true}, Chores: map[string]bool{},
-		Learn: true, PauseOnTouch: true, Rejoin: true, IdleMins: 3, FieldMins: 10}
+		Learn: true, Rejoin: true, IdleMins: 3, FieldMins: 10}
 }
 
 var sprinklers = []string{"None", "Basic", "Silver", "Golden", "Diamond", "Supreme"}

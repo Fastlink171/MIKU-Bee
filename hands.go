@@ -117,11 +117,30 @@ func (b *Bot) focus() {
 	if foreground() == b.hwnd {
 		return
 	}
-	b.releaseAll()
-	if !activate(b.hwnd) {
-		b.lost("could not bring Roblox to the front")
+	// Another window came up. Go back to the game and pick up the same keys.
+	var keys []string
+	for k := range b.held {
+		keys = append(keys, k)
 	}
-	b.ms(150)
+	mouse := b.mouse
+	b.releaseAll()
+	for try := 0; !activate(b.hwnd); try++ {
+		if try == 20 {
+			b.lost("could not bring Roblox to the front")
+		}
+		b.ms(250)
+	}
+	b.ms(120)
+	for _, k := range keys {
+		rawKey(k, true)
+		b.held[k] = true
+	}
+	if mouse {
+		b.park()
+		rawMouse(2)
+		b.mouse = true
+	}
+	b.lastSent = tick()
 }
 
 func (b *Bot) down(k string) {
@@ -203,7 +222,10 @@ func (b *Bot) goUntil(tiles float64, seen func() bool) bool {
 	for dist < target {
 		b.check()
 		if foreground() != b.hwnd {
-			b.lost("another window took over while walking")
+			b.focus()
+			last = time.Now() // we stood still meanwhile
+			read = last
+			continue
 		}
 		if seen != nil && seen() {
 			return true
