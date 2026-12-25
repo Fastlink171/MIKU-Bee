@@ -276,3 +276,43 @@ func TestTally(t *testing.T) {
 		t.Error("spending counted against you", got)
 	}
 }
+
+// Real pictures from the game, looking straight down with the camera turned.
+func TestPlotsFromAbove(t *testing.T) {
+	for name, side := range map[string]int{"h0": 0, "h1": 7, "h4": 4, "h5": 3, "h6": 2, "h7": 1, "left": 0, "right": 0, "far": -1, "back": 0} {
+		f, err := os.Open("testdata/top/" + name + ".png")
+		if err != nil {
+			t.Skip("private pictures not here")
+		}
+		p, _ := png.Decode(f)
+		f.Close()
+		m := fromGo(p)
+		s := m.plots()
+		got := hiveSide(s)
+		r, d, ok := myPlot(s, m.W, m.H, 1)
+		t.Logf("%-5s %d plots, hive side %d, walk %.1f right %.1f down, sure=%v", name, len(s), got, r, d, ok)
+		mine := math.Inf(1) // ours has to be found every time, it's the one under or near the player
+		for _, q := range s {
+			mine = math.Min(mine, math.Hypot(float64(q.X-m.W/2), float64(q.Y-m.H/2))/(tileSize*float64(m.H)))
+		}
+		if name[0] == 'h' && mine > 1.5 {
+			t.Errorf("%s: missed our own plot, nearest is %.1f tiles off", name, mine)
+		}
+		if got != side {
+			t.Errorf("%s: hive side %d, want %d", name, got, side)
+		}
+		want := map[string][2]float64{"h0": {.6, .3}, "left": {6.3, .1}, "right": {-4, .6}, "far": {-3.5, -7}, "back": {-1.4, -2.4}}[name]
+		if want != [2]float64{} && (!ok || math.Hypot(r-want[0], d-want[1]) > 1) {
+			t.Errorf("%s: walk %.1f,%.1f, want about %v", name, r, d, want)
+		}
+	}
+	for _, name := range []string{"field.png", "hive1.png", "hive2.png"} { // normal views aren't mistaken for one from above
+		f, err := os.Open("testdata/" + name)
+		if err != nil {
+			continue
+		}
+		p, _ := png.Decode(f)
+		f.Close()
+		t.Log(name, len(fromGo(p).plots()))
+	}
+}

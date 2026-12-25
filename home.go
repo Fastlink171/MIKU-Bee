@@ -2,176 +2,325 @@ package main
 
 import (
 	"fmt"
-	"sort"
-	"time"
+	"math"
 )
 
-// walkHome is used when we've just been started. If we're on our hive pad, or
-// anywhere along the hives, it walks into place instead of resetting. It gives
-// up (false) when we're somewhere else, and then the normal reset takes over.
+// Everything here works from a straight-down view, where nothing blocks the
+// plots. The sizes were measured in the real game and grow with the window.
+const (
+	discSize  = 103.0 / 1009 // radius of the white circle on a plot
+	tileSize  = 44.7 / 1009  // one tile
+	plotApart = 9.2          // tiles between two plots
+)
+
+// Spot is a hive plot seen from above. Toward says how much hive there is in
+// each of 8 directions around it, starting at the top and going clockwise.
+type Spot struct {
+	X, Y   int
+	score  float64
+	Toward [8]float64
+}
+
+// plots finds the hive plots in a picture of the whole window taken from above:
+// a white circle with a yellow rim.
+func (m *Img) plots() (out []Spot) {
+	if m == nil {
+		return
+	}
+	r := discSize * float64(m.H)
+	const panel = 330 // the quest list and buttons on the left
+	on := func(x, y float64) bool { return x >= panel && y >= 0 && int(x) < m.W && int(y) < m.H }
+	white := func(x, y float64) bool {
+		if !on(x, y) {
+			return false
+		}
+		r, g, b := m.at(int(x), int(y))
+		return r >= 225 && g >= 225 && b >= 200
+	}
+	yellow := func(x, y float64) bool {
+		if !on(x, y) {
+			return false
+		}
+		r, g, b := m.at(int(x), int(y))
+		return r >= 170 && r >= g && g*100 >= r*68 && b*100 <= r*62
+	}
+	hive := func(x, y float64) bool {
+		r, g, b := m.at(int(x), int(y))
+		return r >= 70 && g*100 >= r*50 && g*100 <= r*97 && b*100 <= r*40
+	}
+	var circle [32][2]float64
+	for i := range circle {
+		s, c := math.Sincos(float64(i) * math.Pi / 16)
+		circle[i] = [2]float64{c * r, s * r}
+	}
+	share := func(x, y float64, is func(x, y float64) bool, rings ...float64) float64 {
+		n := 0
+		for _, q := range rings {
+			for _, c := range circle {
+				if is(x+c[0]*q, y+c[1]*q) {
+					n++
+				}
+			}
+		}
+		return float64(n) / float64(len(rings)*len(circle))
+	}
+	var all []Spot
+	for y := 60; y < m.H-40; y += 12 {
+		for x := panel + 10; x < m.W-60; x += 12 {
+			fx, fy := float64(x), float64(y)
+			w := share(fx, fy, white, .35, .6, .85) // bees can cover a good part of it
+			if w < .3 {
+				continue
+			}
+			if rim := share(fx, fy, yellow, 1.12, 1.22); rim >= .45 {
+				all = append(all, Spot{X: x, Y: y, score: w + rim})
+			}
+		}
+	}
+	for len(all) > 0 { // best one first, then drop everything that overlaps it
+		best := all[0]
+		for _, s := range all {
+			if s.score > best.score {
+				best = s
+			}
+		}
+		// several spots can tie, the middle of them is the real center
+		sx, sy, n := 0, 0, 0
+		rest := all[:0:0]
+		for _, s := range all {
+			if math.Hypot(float64(s.X-best.X), float64(s.Y-best.Y)) > 2.2*r {
+				rest = append(rest, s)
+			} else if s.score >= best.score-.08 {
+				sx, sy, n = sx+s.X, sy+s.Y, n+1
+			}
+		}
+		all = rest
+		best.X, best.Y = sx/n, sy/n
+		out = append(out, best)
+	}
+	// Bees crowd our own plot and can hide most of it. Plots are evenly spaced,
+	// so look harder right where the next one has to be.
+	apart := plotApart * tileSize * float64(m.H)
+	for i := 0; i < len(out) && len(out) < 8; i++ {
+		for d := 0; d < 8; d++ {
+			sin, cos := math.Sincos(float64(d) * math.Pi / 4)
+			ex, ey := float64(out[i].X)+apart*cos, float64(out[i].Y)+apart*sin
+			var best Spot
+			for dy := -36.0; dy <= 36; dy += 6 {
+				for dx := -36.0; dx <= 36; dx += 6 {
+					w, rim := share(ex+dx, ey+dy, white, .35, .6, .85), share(ex+dx, ey+dy, yellow, 1.12, 1.22)
+					if w >= .15 && rim >= .25 && w+rim >= .55 && w+rim > best.score {
+						best = Spot{X: int(ex + dx), Y: int(ey + dy), score: w + rim}
+					}
+				}
+			}
+			known := best.score == 0
+			for _, s := range out {
+				known = known || math.Hypot(float64(s.X-best.X), float64(s.Y-best.Y)) < 2.2*r
+			}
+			if !known {
+				out = append(out, best)
+			}
+		}
+	}
+	for i := range out {
+		best := &out[i]
+		for d := range best.Toward {
+			sin, cos := math.Sincos(float64(d)*math.Pi/4 - math.Pi/2)
+			seen, yes, asked := 0, 0, 0
+			for f := 2.2; f < 3.6; f += .1 {
+				for s := -.8; s < .81; s += .2 {
+					x, y := float64(best.X)+r*(f*cos-s*sin), float64(best.Y)+r*(f*sin+s*cos)
+					asked++
+					if on(x, y) {
+						seen++
+						if hive(x, y) {
+							yes++
+						}
+					}
+				}
+			}
+			best.Toward[d] = -1 // off the screen
+			if seen*10 > asked*3 {
+				best.Toward[d] = float64(yes) / float64(seen)
+			}
+		}
+	}
+	return
+}
+
+// hiveSide works out which way the hives are, 0 to 7 clockwise from the top,
+// or -1 when the picture doesn't clearly show it.
+func hiveSide(spots []Spot) int {
+	best, second, side := 0.0, 0.0, -1
+	for d := 0; d < 8; d++ {
+		sum, n := 0.0, 0
+		for _, s := range spots {
+			if s.Toward[d] >= 0 {
+				sum += s.Toward[d]
+				n++
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		if v := sum / float64(n); v > best {
+			best, second, side = v, best, d
+		} else if v > second {
+			second = v
+		}
+	}
+	if best < .5 || best-second < .08 {
+		return -1
+	}
+	return side
+}
+
+// myPlot picks our plot once the hives are at the top. Plot 1 is the last one
+// on the right, next to the ramp. It returns how far to walk, in tiles right
+// and down. ok is false when the end of the row isn't in the picture yet.
+func myPlot(spots []Spot, w, h, slot int) (right, down float64, ok bool) {
+	if len(spots) == 0 {
+		return
+	}
+	tile := tileSize * float64(h)
+	last := spots[0]
+	for _, s := range spots {
+		if s.X > last.X {
+			last = s
+		}
+	}
+	ok = float64(last.X)+plotApart*tile+discSize*float64(h) < float64(w) // the next one would have shown
+	right = (float64(last.X)-float64(w)/2)/tile - plotApart*float64(slot-1)
+	down = (float64(last.Y) - float64(h)*.511) / tile
+	return
+}
+
+func (b *Bot) fast(k string, n int) {
+	for ; n > 0; n-- {
+		b.press(k, 35)
+		b.ms(35)
+	}
+}
+
+// walkHome is used when we've just been started. It looks straight down, finds
+// the hive plots, and walks to the middle of ours, checking after every move.
+// It gives up (false) without walking off when it can't see them, and then the
+// normal reset takes over.
 func (b *Bot) walkHome() bool {
 	b.focus()
 	b.clearPopups()
 	b.park()
-	on := b.hivePrompt()
-	if on {
-		b.say("Already at the hive", "Lining myself up in the middle")
-	}
-	tries := b.headings(on)
-	if len(tries) == 0 {
-		return false // no hives in sight
-	}
-	if !on {
-		b.say("Near the hives", "Walking to mine instead of resetting")
-	}
-	facing := 0
-	face := func(to int) {
-		b.taps("right", (to-facing+8)%8)
-		facing = to
-		b.ms(150)
-	}
-	best, least := 0, 2.0
-	for n, to := range tries {
-		face(to)
-		if on {
-			// Push forward, then come back 4. If the hive stopped us we're standing
-			// on the pad again and the message shows. If not, this was the wrong
-			// way, so undo the rest of the step.
-			b.walk(6, "w")
-			s, more := b.slip(), 2+.45*b.speedNow()/4
-			b.walk(4, "s")
-			b.ms(150)
-			if !b.hivePrompt() {
-				b.walk(more, "s")
-				b.ms(150)
-				if !b.hivePrompt() {
-					break // not where we thought, don't wander
-				}
-				continue
-			}
-			if s < least {
-				best, least = to, s
-			}
-			if s < .02 {
-				break // dead still against the hive, that's the one
-			}
-			continue
+	b.say("Looking for my hive", "")
+	w, h := b.size()
+	b.fast("i", 15)
+	b.fast("o", 11)
+	b.fast("up", 14)
+	b.tap("right") // the first turn also straightens out a camera you moved by hand
+	b.ms(500)
+	defer b.fast("down", 4) // back to a normal view
+	look := func() []Spot { return b.view(0, 0, w, h).plots() }
+
+	side := -1
+	for try := 0; try < 4; try++ {
+		s := look()
+		if side = hiveSide(s); side >= 0 {
+			break
 		}
-		if n == 0 {
-			b.walk(14, "w") // up against the hives
-		} else {
-			b.walk(5, "w")
+		if len(s) == 0 && try == 1 {
+			break // no plots around here
 		}
-		if s := b.slip(); s < least {
-			best, least = to, s
-		}
+		b.fast("right", 2) // a quarter turn shows more to that side
+		b.ms(450)
 	}
-	if least > 1 {
-		b.say("Couldn't tell which way the hive is", "Resetting instead")
+	if side < 0 {
+		b.say("I'm not near my hive", "Resetting to get there")
 		return false
 	}
-	face(best)
-	b.walk(3, "w")
-	b.walk(4, "s")
-	b.ms(300)
-	near, far := 26.0, 52.0 // the tries above can't have carried us further from our pad
-	if !on {
-		near, far = 58, 64
+	b.fast("right", side) // now the hives are at the top
+	b.ms(450)
+
+	var right, down float64 // how far our plot is, in tiles
+	locked := false         // once we know which plot is ours we keep track of it
+	was, stuck, ahead := 1e9, 0, 0
+	for move := 0; move < 14; move++ {
+		s := look()
+		if d := hiveSide(s); d > 0 {
+			break // not what we expected, don't walk blind
+		}
+		if len(s) == 0 { // the hives are ahead but out of the picture, get closer
+			if ahead++; ahead > 4 || locked {
+				break
+			}
+			b.walk(5, "w")
+			b.ms(350)
+			continue
+		}
+		if !locked && b.hivePrompt() { // standing on it already, so it's the nearest one
+			right, down = 0, 0
+			locked = nearest(s, w, h, &right, &down, 5)
+		} else if locked {
+			nearest(s, w, h, &right, &down, 4)
+		}
+		if !locked {
+			if right, down, locked = myPlot(s, w, h, b.cfg().HiveSlot); !locked { // follow the row to its end
+				b.walk(6, "d")
+				b.ms(350)
+				continue
+			}
+		}
+		far := math.Hypot(right, down)
+		if far < .45 {
+			if !b.hivePrompt() {
+				b.say("This plot isn't mine", fmt.Sprintf("Check the hive slot in Settings, it's set to %d", b.cfg().HiveSlot))
+				return false
+			}
+			b.say("In position", "In the middle of my hive")
+			return true
+		}
+		if far > was*.8 {
+			if stuck++; stuck == 2 {
+				break // something is in the way
+			}
+		}
+		was = far
+		right -= b.step(right, "d", "a")
+		down -= b.step(down, "s", "w")
+		b.ms(350)
 	}
-	if (b.hivePrompt() || b.slide("a", near) || b.slide("d", far)) && b.center() {
-		b.taps("o", 5)
-		b.say("In position", "In the middle of my hive")
-		return true
-	}
-	b.say("Couldn't line up at the hive", "Resetting instead")
+	b.say("Couldn't get to my hive", "Resetting instead")
 	return false
 }
 
-// slip pushes forward against the hives and measures how much the picture
-// moves. Facing them squarely nothing moves; at an angle we slide sideways.
-func (b *Bot) slip() float64 {
-	w, h := b.size()
-	look := func() *Img { return b.view(w/2-w/4, b.off+100, w/2, h/4) }
-	b.down("w")
-	b.ms(200)
-	one := look()
-	if one == nil {
-		return 1
-	}
-	before := append([]byte(nil), one.P...) // the next look reuses the same picture
-	b.ms(250)
-	two := look()
-	b.up("w")
-	moved, all := 0, 0
-	for i := 0; two != nil && i+2 < len(before) && i+2 < len(two.P); i += 4 * 7 {
-		all++
-		if !near(int(before[i]), int(two.P[i]), 20) || !near(int(before[i+1]), int(two.P[i+1]), 20) || !near(int(before[i+2]), int(two.P[i+2]), 20) {
-			moved++
+// nearest corrects where we think our plot is with the closest plot we can see.
+func nearest(spots []Spot, w, h int, right, down *float64, within float64) bool {
+	tile := tileSize * float64(h)
+	best, r, d := within, 0.0, 0.0
+	for _, s := range spots {
+		x, y := (float64(s.X)-float64(w)/2)/tile, (float64(s.Y)-float64(h)*.511)/tile
+		if far := math.Hypot(x-*right, y-*down); far < best {
+			best, r, d = far, x, y
 		}
 	}
-	return float64(moved) / float64(max(all, 1))
+	if best < within {
+		*right, *down = r, d
+		return true
+	}
+	return false
 }
 
-// slide walks sideways until the hive message shows up.
-func (b *Bot) slide(dir string, far float64) bool {
-	b.down(dir)
-	got := b.goUntil(far, b.hivePrompt)
-	b.up(dir)
-	return got
-}
-
-// center finds both edges of the pad by watching the hive message appear and
-// disappear, then stands halfway. After that it goes forward to the hive and
-// steps back, so it always starts from the very same spot.
-func (b *Bot) center() bool {
-	edge := func(dir string) float64 { // how far until the message goes away
-		v, t := 0.0, time.Now()
-		b.down(dir)
-		b.goUntil(14, func() bool { return !b.hivePrompt() })
-		b.up(dir)
-		v = time.Since(t).Seconds() * b.speedNow() / 4
-		return v
+// step walks a little one way or the other and says how far it went. Long ones
+// are split up so we look again in between.
+func (b *Bot) step(tiles float64, plus, minus string) float64 {
+	k := plus
+	if tiles < 0 {
+		k = minus
 	}
-	if edge("a") >= 13.5 {
-		return false // it never went away, so this isn't a hive pad
+	d := math.Min(math.Abs(tiles), 10)
+	if d <= .2 {
+		return 0
 	}
-	if !b.slide("d", 4) {
-		return false
-	}
-	wide := edge("d")
-	if wide >= 13.5 {
-		return false
-	}
-	b.walk(wide/2, "a")
-	b.walk(6, "w")
-	b.walk(4, "s")
-	b.ms(300)
-	return b.hivePrompt()
-}
-
-// headings looks around once and lists the directions that could be facing the
-// hives, best first, as taps to the right from here. The camera keys snap to
-// eighths of a turn, which also straightens out a camera you moved by hand.
-func (b *Bot) headings(on bool) (out []int) {
-	w, h := b.size()
-	var gold [8]float64
-	b.tap("right") // snap
-	for i := 0; i < 8; i++ {
-		b.ms(260)
-		gold[i] = b.view(w/2-w/7, b.off+100, 2*w/7, h/4).gold()
-		out = append(out, i)
-		b.tap("right")
-	}
-	sort.SliceStable(out, func(i, j int) bool { return gold[out[i]] > gold[out[j]] })
-	b.sawGold = fmt.Sprintf("%.0f%% gold", gold[out[0]]*100)
-	if on {
-		return // each try is one short step and back, so check them all if needed
-	}
-	need := .30
-	for n, i := range out {
-		if gold[i] < need || n == 3 {
-			return out[:n]
-		}
-	}
-	return
+	b.walk(d, k)
+	b.ms(60)
+	return math.Copysign(d, tiles)
 }
