@@ -13,7 +13,7 @@ FIRST RUN
  5. Home > Check my setup. Fix anything it lists.
  6. Fields > Test on Sunflower. If that passes, tick your fields and Start.
 
-KEYS   F6 start, F8 stop
+KEYS   F6 start, F8 stop. Change them in Settings > Hotkeys
 
 UPDATES
  The app checks GitHub when it opens. When there's a new version, an Update

@@ -61,20 +61,22 @@ type hot struct {
 }
 
 type UI struct {
-	h, dc  uintptr
-	b      *Bot
-	up     *Updater
-	cv     Canvas
-	bg     *Pic
-	inks   map[string]*Pic
-	k      float64 // scale for high-DPI screens
-	tab    int
-	hots   []hot
-	hover  int
-	fonts  map[string]uintptr
-	edits  map[string]uintptr
-	mx, my int
-	secs   int
+	h, dc   uintptr
+	b       *Bot
+	up      *Updater
+	cv      Canvas
+	bg      *Pic
+	inks    map[string]*Pic
+	k       float64 // scale for high-DPI screens
+	tab     int
+	hots    []hot
+	hover   int
+	fonts   map[string]uintptr
+	edits   map[string]uintptr
+	mx, my  int
+	secs    int
+	asking  int    // which hotkey we are waiting for
+	keyNote string // why the last key did not work
 }
 
 var ui *UI
@@ -210,9 +212,9 @@ func (u *UI) draw() {
 		u.hots = append(u.hots, hot{x, 14, 62, 44, func() { u.show(i) }})
 	}
 	if run {
-		u.button("Stop  F8", 916, 18, 84, 34, true, b.stop)
+		u.button("Stop", 916, 18, 84, 34, true, b.stop)
 	} else {
-		u.button("Start  F6", 916, 18, 84, 34, true, func() { u.commit(); b.start() })
+		u.button("Start", 916, 18, 84, 34, true, func() { u.commit(); b.start() })
 	}
 	if next != nil && !busy && u.tab != tabApp {
 		u.button("Update to "+next.Version, 28, 520, 150, 34, true, u.update)
@@ -535,6 +537,30 @@ func (u *UI) draw() {
 		u.text("Sprinkler", 624, 254, 200, 30, 14, 600, cText, left)
 		u.button(sprinklers[c.Sprinkler], 892, 254, 88, 30, false, func() { b.edit(func(c *Config) { c.Sprinkler = (c.Sprinkler + 1) % len(sprinklers) }) })
 		u.toggle(c.Cannon, "I have the red cannon and a glider", "Faster trips. Leave off if you're missing either", 624, 296, 356, func() { b.edit(func(c *Config) { c.Cannon = !c.Cannon }) })
+		u.heading("Hotkeys", 624, 358)
+		for i, n := range []string{"Start", "Stop"} {
+			y, k := 394+i*38, c.StartKey
+			if i == 1 {
+				k = c.StopKey
+			}
+			lab := k.String()
+			if u.asking == i+1 {
+				lab = "Press a key..."
+			}
+			u.text(n, 624, y, 120, 30, 14, 600, cText, left)
+			u.button(lab, 830, y, 150, 30, u.asking == i+1, func() {
+				if u.asking == i+1 {
+					u.listen(0)
+				} else {
+					u.listen(i + 1)
+				}
+			})
+		}
+		hint := "Click one, then press the key you want. Use the same key for both to start and stop with it. Esc cancels."
+		if u.keyNote != "" {
+			hint = u.keyNote
+		}
+		u.text(hint, 624, 474, 280, 50, 12, 400, cDim, wrap)
 	case tabApp:
 		u.panel(604, 72, 396, 484)
 		u.ink("bee", 916, 440, .9)
@@ -722,6 +748,10 @@ func (u *UI) commit() {
 }
 func (u *UI) show(tab int) {
 	u.commit()
+	if u.asking != 0 {
+		u.listen(0)
+	}
+	u.keyNote = ""
 	u.tab = tab
 	if tab >= tabBugs {
 		u.fill()
@@ -800,8 +830,14 @@ func proc(h uintptr, m uint32, w, l uintptr) uintptr {
 			u.b.say("You're away", "Starting by myself")
 			u.b.start()
 		}
+	case 0x100, 0x104: // a key, only of interest when picking a hotkey
+		if u.asking != 0 {
+			u.heard(int(w))
+			call(user32, "InvalidateRect", h, 0, 0)
+			return 0
+		}
 	case 0x312:
-		if w == 1 {
+		if c := u.b.cfg(); w == 1 && !(c.StartKey == c.StopKey && u.b.running.Load()) {
 			u.commit()
 			u.b.start()
 		} else {
@@ -871,8 +907,9 @@ func main() {
 	b.dirty = func() { call(user32, "InvalidateRect", ui.h, 0, 0) }
 	ui.up.dirty = b.dirty
 	go func() { cleanOld(); ui.up.check() }()
-	call(user32, "RegisterHotKey", ui.h, 1, 0x4000, 0x75)
-	call(user32, "RegisterHotKey", ui.h, 2, 0x4000, 0x77)
+	if !ui.bind() {
+		b.say("A hotkey isn't working", "Another program is using it. Pick a different one in Settings")
+	}
 	call(user32, "SetTimer", ui.h, 1, 1000, 0)
 	dash = newDash(ui)
 	b.dirty = func() {

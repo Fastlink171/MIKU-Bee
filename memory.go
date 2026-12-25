@@ -35,6 +35,8 @@ type Config struct {
 	Dash      bool             `json:"dash"`
 	DashX     int              `json:"dashX"`
 	DashY     int              `json:"dashY"`
+	StartKey  Hotkey           `json:"startKey"`
+	StopKey   Hotkey           `json:"stopKey"`
 	DashSmall bool             `json:"dashSmall"`
 	Planters  [3]Planter       `json:"planters"`
 }

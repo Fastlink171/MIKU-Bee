@@ -180,3 +180,24 @@ func TestNothingIsIgnored(t *testing.T) {
 		t.Error("free stuff ignored")
 	}
 }
+
+func TestHotkeys(t *testing.T) {
+	for k, want := range map[Hotkey]string{{0x75, 0}: "F6", {'P', 2}: "Ctrl+P", {0x2D, 4}: "Shift+Insert", {0xC0, 3}: "Ctrl+Alt+`", {0x61, 0}: "Num 1"} {
+		if k.String() != want {
+			t.Error(k.String(), "want", want)
+		}
+		if bad := k.refuse(); bad != "" {
+			t.Error(bad)
+		}
+	}
+	for _, k := range []Hotkey{{'W', 0}, {'E', 4}, {'1', 0}, {0x20, 0}, {0xBC, 0}, {0x22, 0}, {0x0D, 0}, {0x1B, 0}} {
+		if k.refuse() == "" {
+			t.Error(k, "would clash with typing or the macro")
+		}
+	}
+	var c Config
+	c.clean()
+	if c.StartKey.String() != "F6" || c.StopKey.String() != "F8" {
+		t.Error("old settings should keep F6 and F8")
+	}
+}

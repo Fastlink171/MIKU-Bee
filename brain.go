@@ -98,6 +98,12 @@ func (c *Config) clean() {
 		c.Quests = map[string]Quest{}
 	}
 	c.FastSpawn = min(max(c.FastSpawn, 0), 40)
+	if c.StartKey.Key == 0 || c.StartKey.refuse() != "" {
+		c.StartKey = Hotkey{Key: 0x75} // F6
+	}
+	if c.StopKey.Key == 0 || c.StopKey.refuse() != "" {
+		c.StopKey = Hotkey{Key: 0x77} // F8
+	}
 	for i := range c.Slots {
 		c.Slots[i].When = min(max(c.Slots[i].When, 0), len(boostWhen)-1)
 		c.Slots[i].Mins = min(max(c.Slots[i].Mins, 1), 240)
