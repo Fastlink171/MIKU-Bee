@@ -282,17 +282,9 @@ func (u *UI) draw() {
 		}
 		u.button("Check setup", x, 508, 94, 34, false, func() { u.commit(); b.test(b.checkSetup) })
 		u.button("Dashboard", x+202, 508, 94, 34, false, func() {
-			k := u.menu([]string{"Full dashboard", "Small dashboard", "Hide it"}, x+202, 508)
-			if k < 0 {
-				return
-			}
-			b.edit(func(c *Config) {
-				c.Dash = k < 2
-				if k < 2 {
-					c.DashSmall = k == 1
-				}
-			})
-			dash.show(k < 2)
+			on := !b.cfg().Dash
+			b.edit(func(c *Config) { c.Dash = on })
+			dash.show(on)
 		})
 		u.button("Pictures", x+101, 508, 94, 34, false, func() { openURL(filepath.Join(dataDir(), "problems")) })
 	case tabFields:

@@ -258,7 +258,15 @@ func (b *Bot) run(route []step) {
 		case "ramp":
 			b.toRamp()
 		case "cannon":
-			b.toCannon()
+			for try := 1; !b.toCannon(); try++ { // start over from the hive, same as a player would
+				if try == 3 {
+					b.lost("couldn't find the red cannon in 3 tries")
+				}
+				b.releaseAll()
+				b.say("Missed the red cannon", "Going back to the hive for another run at it")
+				b.goHome()
+				b.toRamp()
+			}
 		case "walk":
 			b.walk(s.n, s.arg)
 		case "go":

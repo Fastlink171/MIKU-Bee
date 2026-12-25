@@ -37,7 +37,6 @@ type Config struct {
 	DashY     int              `json:"dashY"`
 	StartKey  Hotkey           `json:"startKey"`
 	StopKey   Hotkey           `json:"stopKey"`
-	DashSmall bool             `json:"dashSmall"`
 	Planters  [3]Planter       `json:"planters"`
 }
 
@@ -48,7 +47,7 @@ type Quest struct {
 }
 
 func defaultConfig() Config {
-	return Config{WalkSpeed: 16, HiveSlot: 1, Sprinkler: 1, Fields: map[string]bool{"sunflower": true}, Chores: map[string]bool{},
+	return Config{WalkSpeed: 16, HiveSlot: 1, Sprinkler: 1, Cannon: true, Fields: map[string]bool{"sunflower": true}, Chores: map[string]bool{},
 		Learn: true, PauseOnTouch: true, Rejoin: true, IdleMins: 3, FieldMins: 10}
 }
 
@@ -196,7 +195,7 @@ func (m *Memory) failed(k string, cannon, bothRoutes bool, now time.Time) string
 	f.Fails++
 	f.Streak++
 	f.Cool = now.Add(3 * time.Minute) // farm somewhere else before trying again
-	if f.Streak%2 == 0 && cannon && bothRoutes {
+	if f.Streak%4 == 0 && cannon && bothRoutes {
 		f.Walk = !f.Walk
 		if f.Walk {
 			return "The cannon route to " + fieldName(k) + " keeps missing, so I'll walk there instead"

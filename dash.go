@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	dashW = 300 // the small one
 	fullW = 660
 	fullH = 486
 )
@@ -128,100 +127,7 @@ func (d *Dash) paint(target uintptr) {
 		d.cv.px[i], d.cv.px[i+1], d.cv.px[i+2] = 0x22, 0x13, 0x0f
 	}
 	call(gdi32, "SetBkMode", u.dc, 1)
-	if u.b.cfg().DashSmall {
-		d.small(target)
-	} else {
-		d.full(target)
-	}
-}
-
-func (d *Dash) small(target uintptr) {
-	u, now := d.u, time.Now()
-	b := u.b
-	c := b.cfg()
-	b.mu.Lock()
-	status, why, bag, sp, bags, kills, probs, t0, p := b.Status, b.Why, b.Bag, b.SpeedNow, b.Bags, b.Kills, b.Problems, b.Started, b.peek
-	b.mu.Unlock()
-	run := b.running.Load()
-	u.ink("comb", dashW-150, 0, .5)
-	u.title("MIKU Bee", 16, 8, 160, 34, 22, cText, left)
-	dur := "Stopped"
-	if run {
-		e := now.Sub(t0)
-		dur = fmt.Sprintf("%dh %02dm", int(e.Hours()), int(e.Minutes())%60)
-	}
-	u.text(dur, 170, 8, dashW-186, 34, 12, 600, cDim, right)
-	u.text(status, 16, 42, dashW-32, 24, 15, 600, cText, left)
-	y := 66
-	if h := u.para(why, 16, y, dashW-32, 34, 12, cDim); h > 0 {
-		y += h
-	} else {
-		u.text(why, 16, y, dashW-32, 18, 12, 400, cDim, left)
-		y += 18
-	}
-	y += 8
-	u.boxA(16, y, dashW-32, 6, 3, 0xffffff, .16, 0xffffff, 0)
-	if bag >= 2 {
-		u.box(16, y, int(max(6, float64(dashW-32)*bag/100)), 6, 3, cGold, cGold)
-	}
-	y += 12
-	bt, st, hr := "-", "-", "-"
-	if bag >= 0 {
-		bt = fmt.Sprintf("%.0f%%", bag)
-	}
-	if sp > 0 {
-		st = fmt.Sprintf("%.0f", sp)
-	}
-	if e := now.Sub(t0).Hours(); run && e > .05 {
-		hr = fmt.Sprintf("%.1f", float64(bags)/e)
-	}
-	for i, v := range [][2]string{{"Bag", bt}, {"Bags/hr", hr}, {"Bugs", fmt.Sprint(kills)}, {"Speed", st}, {"Issues", fmt.Sprint(probs)}} {
-		u.text(v[1], 16+i*54, y, 52, 20, 14, 600, cText, left)
-		u.text(v[0], 16+i*54, y+18, 54, 16, 11, 400, cDim, left)
-	}
-	y += 40
-	bugs, other := b.timers(c, p, now)
-	list := func(head string, ts []timer) {
-		if len(ts) == 0 {
-			return
-		}
-		u.text(head, 16, y, 200, 20, 12, 600, cGold, left)
-		y += 20
-		for _, t := range ts {
-			if y > d.maxH-20 {
-				return
-			}
-			s, col := left2(t.at, now)
-			u.text(t.name, 16, y, 180, 18, 13, 400, cText, left)
-			u.text(s, 180, y, dashW-196, 18, 13, 600, col, right)
-			y += 18
-		}
-		y += 6
-	}
-	list("Bugs and bosses", bugs)
-	list("Free stuff and boosts", other)
-	var next []string
-	for i, o := range p.Next {
-		if i > 2 {
-			break
-		}
-		n := fieldName(o.Key)
-		if o.Kind == "hunt" {
-			n = strings.Join(o.Bugs, ", ")
-		}
-		for _, ch := range choreList {
-			if ch.Key == o.Key {
-				n = ch.Name
-			}
-		}
-		next = append(next, n)
-	}
-	if len(next) > 0 {
-		u.text("Up next", 16, y, 200, 20, 12, 600, cGold, left)
-		u.text(strings.Join(next, ", then "), 16, y+20, dashW-32, 18, 12, 400, cDim, left)
-		y += 44
-	}
-	d.finish(target, dashW, y+4, run)
+	d.full(target)
 }
 
 // finish resizes the window to fit and puts the picture on screen.

@@ -33,6 +33,30 @@ func (b *Bot) walkHome() bool {
 	best, least := 0, 2.0
 	for n, to := range tries {
 		face(to)
+		if on {
+			// Push forward, then come back 4. If the hive stopped us we're standing
+			// on the pad again and the message shows. If not, this was the wrong
+			// way, so undo the rest of the step.
+			b.walk(6, "w")
+			s, more := b.slip(), 2+.45*b.speedNow()/4
+			b.walk(4, "s")
+			b.ms(150)
+			if !b.hivePrompt() {
+				b.walk(more, "s")
+				b.ms(150)
+				if !b.hivePrompt() {
+					break // not where we thought, don't wander
+				}
+				continue
+			}
+			if s < least {
+				best, least = to, s
+			}
+			if s < .02 {
+				break // dead still against the hive, that's the one
+			}
+			continue
+		}
 		if n == 0 {
 			b.walk(14, "w") // up against the hives
 		} else {
@@ -41,6 +65,10 @@ func (b *Bot) walkHome() bool {
 		if s := b.slip(); s < least {
 			best, least = to, s
 		}
+	}
+	if least > 1 {
+		b.say("Couldn't tell which way the hive is", "Resetting instead")
+		return false
 	}
 	face(best)
 	b.walk(3, "w")
@@ -136,10 +164,10 @@ func (b *Bot) headings(on bool) (out []int) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return gold[out[i]] > gold[out[j]] })
 	b.sawGold = fmt.Sprintf("%.0f%% gold", gold[out[0]]*100)
-	need := .30
 	if on {
-		need = .20
+		return // each try is one short step and back, so check them all if needed
 	}
+	need := .30
 	for n, i := range out {
 		if gold[i] < need || n == 3 {
 			return out[:n]

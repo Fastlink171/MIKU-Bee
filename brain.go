@@ -1011,7 +1011,7 @@ func (b *Bot) toRamp() {
 }
 
 // toCannon hops onto the ramp and walks until it actually sees the cannon prompt.
-func (b *Bot) toCannon() {
+func (b *Bot) toCannon() bool {
 	away := false // once we're off the hive pads, the only prompt here is the cannon's
 	see := func() bool { m := b.prompt(); return m.has("redcannon", 2) || (away && (m.eButton() || m.blueBox())) }
 	b.down("space")
@@ -1027,13 +1027,13 @@ func (b *Bot) toCannon() {
 	got := b.goUntil(60, see)
 	b.up("d")
 	for i := 0; got && i < 9; i++ {
-		b.ms(500)
+		b.ms(250)
 		if see() {
-			return
+			return true
 		}
 		b.walk(1.5, "a") // walked past it, step back
 	}
-	b.lost("couldn't find the red cannon")
+	return false
 }
 
 func (b *Bot) chore(ch Chore, c Config) {

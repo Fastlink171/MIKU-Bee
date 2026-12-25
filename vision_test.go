@@ -161,9 +161,14 @@ func TestLearning(t *testing.T) {
 		t.Error("learned badly", n)
 	}
 	f := newMemory()
-	f.failed("clover", true, true, now)
-	if f.failed("clover", true, true, now); !f.field("clover").Walk {
-		t.Error("should switch to walking after two misses")
+	for i := 1; i <= 4; i++ {
+		f.failed("clover", true, true, now)
+		if f.field("clover").Walk != (i == 4) {
+			t.Error("the cannon should only be given up after four misses, got", i)
+		}
+	}
+	if !defaultConfig().Cannon {
+		t.Error("the cannon should be on by default")
 	}
 }
 func TestLinks(t *testing.T) {
