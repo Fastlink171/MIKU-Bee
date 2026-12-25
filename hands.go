@@ -26,24 +26,74 @@ func (b *Bot) check() {
 	}
 }
 
-// humanTouched spots real mouse/keyboard use by comparing Windows' last input
-// time with the last time we sent something.
+// humanTouched spots real use: the mouse moved a clear distance, or a key or
+// button is down that isn't ours. A mouse sensor twitching on the desk or some
+// other program poking Windows doesn't count.
 func (b *Bot) humanTouched() bool {
 	t := lastInputTick()
-	if t == b.lastSeen {
+	if t == b.lastSeen && b.humanN == 0 {
 		return false
 	}
 	b.lastSeen = t
-	if d := int32(t - b.lastSent); d <= 80 {
+	now := time.Now()
+	x, y := cursor()
+	if !b.curSet || now.Sub(b.curAt) > 2*time.Second {
+		far := b.curSet && moved(x-b.curX, y-b.curY)
+		b.curX, b.curY, b.curAt, b.curSet = x, y, now, true // slow drift never adds up
+		if far {
+			b.touch = "You moved the mouse"
+			return true
+		}
+	}
+	if moved(x-b.curX, y-b.curY) {
+		b.touch, b.curSet = "You moved the mouse", false
+		return true
+	}
+	c := b.cfg()
+	key := b.foreignKey(c.StartKey.Key, c.StopKey.Key)
+	if key == 0 {
+		b.humanN = 0
 		return false
 	}
-	now := time.Now()
-	if now.Sub(b.humanAt) > 700*time.Millisecond {
-		b.humanN = 0
+	if b.humanN++; b.humanN < 3 { // still down on the third look, so not a blip
+		return false
 	}
-	b.humanAt = now
-	b.humanN++
-	return b.humanN >= 3
+	b.humanN = 0
+	b.touch = "You pressed " + pressName(key)
+	return true
+}
+
+func moved(dx, dy int) bool { return dx*dx+dy*dy > 60*60 }
+
+func pressName(vk int) string {
+	if vk <= 6 {
+		return "a mouse button"
+	}
+	return Hotkey{Key: vk}.String()
+}
+
+// foreignKey finds a key that is down without us holding it.
+func (b *Bot) foreignKey(skip ...int) int {
+	fresh := int32(tick()-b.lastSent) < 250 // our own key may still be on its way up
+	ours := map[int]bool{}
+	for k := range scan {
+		if fresh || b.held[k] {
+			ours[vkOf(k)] = true
+		}
+	}
+	for _, k := range skip {
+		ours[k] = true
+	}
+	// The left button is left out: we click too, and you'd move the mouse anyway.
+	for vk := 2; vk < 0xDF; vk++ {
+		if vk == 3 || vk == 7 || vk >= 0x0E && vk <= 0x12 || vk >= 0xA0 && vk <= 0xB7 || ours[vk] {
+			continue // modifiers come with other keys, media keys don't matter
+		}
+		if keyDown(vk) {
+			return vk
+		}
+	}
+	return 0
 }
 
 func (b *Bot) sleep(d time.Duration) {
@@ -125,6 +175,7 @@ func (b *Bot) tool(on bool) {
 func (b *Bot) moveTo(x, y int) { // window coordinates
 	wx, wy, _, _ := clientRect(b.hwnd)
 	call(user32, "SetCursorPos", uintptr(wx+x), uintptr(wy+y))
+	b.curX, b.curY, b.curAt, b.curSet = wx+x, wy+y, time.Now(), true
 	b.lastSent = tick()
 }
 func (b *Bot) park() { b.moveTo(350, b.off+100) } // a spot with no buttons

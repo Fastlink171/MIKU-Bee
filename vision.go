@@ -447,6 +447,30 @@ func (m *Img) honey() int64 {
 	return n
 }
 
+// pollen reads everything written on the pollen bar as digits, just to tell
+// whether it changes ("/" comes out as a 7). Empty when it isn't clear.
+func (m *Img) pollen() string {
+	if m == nil {
+		return ""
+	}
+	all, w, _ := m.glyphs(0, 0, m.W, m.H, func(r, g, b int) bool { return min(r, g, b) >= 180 })
+	var out []byte
+	for _, s := range all {
+		if s.b-s.t < 8 {
+			continue
+		}
+		d := s.digit(w, &honeyShapes)
+		if d < 0 {
+			return ""
+		}
+		out = append(out, byte('0'+d))
+	}
+	if len(out) < 3 {
+		return ""
+	}
+	return string(out)
+}
+
 var nectars = []struct {
 	Name  string
 	Color int

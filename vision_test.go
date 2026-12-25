@@ -316,3 +316,44 @@ func TestPlotsFromAbove(t *testing.T) {
 		t.Log(name, len(fromGo(p).plots()))
 	}
 }
+
+func pic(t *testing.T, name string) *Img {
+	f, err := os.Open("testdata/" + name + ".png")
+	if err != nil {
+		t.Skip("private pictures not here")
+	}
+	defer f.Close()
+	p, _ := png.Decode(f)
+	return fromGo(p)
+}
+func (m *Img) cut(x, y, w, h int) *Img {
+	o := &Img{w, h, make([]byte, w*h*4)}
+	for yy := 0; yy < h; yy++ {
+		copy(o.P[yy*w*4:(yy+1)*w*4], m.P[((y+yy)*m.W+x)*4:])
+	}
+	return o
+}
+
+// More real pictures: at the cannon, next to Black Bear, Shift Lock on and off.
+func TestRealTravel(t *testing.T) {
+	for name, want := range map[string]bool{"cannon": true, "ramp": true, "bear": false} {
+		m := pic(t, name)
+		red := m.cut(340, m.H/5, m.W-340, m.H*3/5).redNear()
+		t.Logf("%s: %.0f%% red", name, red*100)
+		if (red >= .05) != want {
+			t.Errorf("%s: cannon=%v", name, !want)
+		}
+	}
+	for name, want := range map[string]bool{"lockon": true, "lockoff": false, "bear": false, "cannon": false, "field": false, "top/h0": false, "top/h4": false} {
+		m := pic(t, name)
+		if got := m.cut(5, m.H-54, 50, 50).shiftLocked(); got != want {
+			t.Errorf("%s: shift lock %v", name, got)
+		}
+	}
+	for name, want := range map[string]string{"bear": "0714845424", "hive1": "0714036539", "hive2": "0714036539"} {
+		m := pic(t, name)
+		if got := m.cut(m.W/2+60, 25, 218, 29).pollen(); got != want {
+			t.Errorf("%s: pollen reads %q", name, got)
+		}
+	}
+}

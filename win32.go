@@ -229,7 +229,7 @@ func dib(dc uintptr, w, h int) (uintptr, []byte) {
 
 var scan = map[string]uint16{
 	"w": 0x11, "a": 0x1e, "s": 0x1f, "d": 0x20, "e": 0x12, "space": 0x39, "r": 0x13, "esc": 0x01, "enter": 0x1c,
-	"1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05, "5": 0x06, "6": 0x07, "7": 0x08, "i": 0x17, "o": 0x18, "left": 0x33, "right": 0x34, "up": 0x149, "down": 0x151, "l": 0x26,
+	"1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05, "5": 0x06, "6": 0x07, "7": 0x08, "i": 0x17, "o": 0x18, "left": 0x33, "right": 0x34, "up": 0x149, "down": 0x151, "l": 0x26, "shift": 0x2a,
 }
 
 type inputKey struct {
@@ -267,6 +267,27 @@ func rawKey(name string, down bool) {
 func rawMouse(flag uint32) {
 	in := inputMouse{Flag: flag}
 	call(user32, "SendInput", 1, ptr(&in), 40)
+}
+
+func cursor() (x, y int) {
+	var p point
+	call(user32, "GetCursorPos", ptr(&p))
+	return int(p.X), int(p.Y)
+}
+func keyDown(vk int) bool { return call(user32, "GetAsyncKeyState", uintptr(vk))&0x8000 != 0 }
+
+var vks = map[string]int{}
+
+func vkOf(k string) int {
+	if v, ok := vks[k]; ok {
+		return v
+	}
+	s := uintptr(scan[k] & 0xff)
+	if scan[k]&0x100 != 0 {
+		s |= 0xe000
+	}
+	vks[k] = int(call(user32, "MapVirtualKeyW", s, 3))
+	return vks[k]
 }
 
 func lastInputTick() uint32 {

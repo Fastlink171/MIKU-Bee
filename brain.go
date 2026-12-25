@@ -32,7 +32,11 @@ type Bot struct {
 	mouse    bool
 	lastSent uint32
 	lastSeen uint32
-	humanAt  time.Time
+	touch    string // what you did, for the message
+	curX     int
+	curY     int
+	curAt    time.Time
+	curSet   bool
 	humanN   int
 	atHive   bool
 	misses   int // resets that did not find the hive
@@ -319,7 +323,7 @@ func (b *Bot) live(job func()) {
 	b.fresh = true
 	b.mu.Unlock()
 	b.atHive, b.misses, b.oops, b.humanN = false, 0, 0, 0
-	b.lastSeen, b.lastSent = lastInputTick(), tick()
+	b.lastSeen, b.lastSent, b.curSet = lastInputTick(), tick(), false
 	b.oneJob, b.quietTil = job != nil, time.Now().Add(3*time.Second)
 	for {
 		done, again := b.safely(func() {
@@ -389,15 +393,30 @@ func (b *Bot) nap(d time.Duration) bool { // like sleep, but reports stop instea
 	return false
 }
 
+// waitForYou lets go until you're done. If the game is still in front you most
+// likely just bumped something, so it carries on quickly. If you switched to
+// something else it stays away for the time set in Settings.
 func (b *Bot) waitForYou() bool {
-	b.humanN = 0
 	c := b.cfg()
-	b.say("Paused", fmt.Sprintf("You're using the PC. I'll carry on after %d min without mouse or keyboard", c.IdleMins))
-	for {
-		if b.nap(500 * time.Millisecond) {
+	const short = 6 * time.Second
+	told, touch := "", b.touch // what set it off, not whatever came after
+	b.humanN = 0
+	for last := time.Now(); ; {
+		if b.nap(40 * time.Millisecond) {
 			return true
 		}
-		if tick()-lastInputTick() > uint32(c.IdleMins*60000) {
+		if b.humanTouched() {
+			last = time.Now()
+		}
+		wait, how := time.Duration(c.IdleMins)*time.Minute, fmt.Sprintf("%d min", c.IdleMins)
+		if foreground() == b.hwnd {
+			wait, how = min(wait, short), "a few seconds"
+		}
+		if say := touch + ". I'll carry on after " + how + " without mouse or keyboard"; say != told && (told == "" || time.Since(last) > time.Second) {
+			told = say
+			b.say("Paused", say)
+		}
+		if time.Since(last) > wait {
 			b.lastSeen, b.lastSent = lastInputTick(), tick()
 			b.say("Back to work", "You've been away long enough")
 			return false
@@ -575,6 +594,7 @@ func (b *Bot) gather(k string, before float64, limit time.Duration) (gained floa
 	defer b.phase(inTravel)
 	start, mark, markAt := time.Now(), before, time.Now()
 	high, fullFor, seenAt := before, 0, time.Now()
+	words, wordsAt, ticks := b.text(), time.Now(), 0
 	look := func() bool { // true = time to go
 		if b.disconnected() {
 			b.lost("got disconnected")
@@ -601,6 +621,21 @@ func (b *Bot) gather(k string, before float64, limit time.Duration) (gained floa
 		if fullFor >= 2 {
 			full = true
 			b.say("Bag is full", "")
+			return true
+		}
+		if now := b.text(); now == "" {
+			wordsAt = time.Now() // can't read it, the fill level decides then
+		} else if now != words {
+			words, wordsAt, markAt = now, time.Now(), time.Now()
+			if ticks++; ticks == 4 { // it's counting, so this really is a field
+				high = math.Max(high, before+1.5)
+			}
+		} else if time.Since(wordsAt) > 14*time.Second {
+			if high-before >= 1.5 {
+				b.say("Leaving "+fieldName(k), "The pollen count stopped moving, so I've drifted off the field")
+			} else {
+				high = before // nothing at all, so this isn't a field
+			}
 			return true
 		}
 		if time.Since(markAt) > stallTime {
@@ -852,8 +887,9 @@ func (b *Bot) clearPopups() {
 func (b *Bot) goHome() {
 	b.phase(inTravel)
 	if b.fresh {
+		ok := b.walkHome()
 		b.fresh = false
-		if b.walkHome() {
+		if ok {
 			b.misses, b.atHive = 0, true
 			return
 		}
@@ -867,6 +903,11 @@ func (b *Bot) goHome() {
 			return
 		}
 		b.respawn()
+		// The camera keeps whatever angle it had, so never assume it: look from
+		// above, turn to the hives and stand in the middle of our plot.
+		if b.walkHome() {
+			break
+		}
 		w, h := b.size()
 		if !b.hivePrompt() && b.atSpawn(w, h) {
 			b.taps("o", 8)
@@ -1029,11 +1070,27 @@ func (b *Bot) toCannon() bool {
 	for i := 0; got && i < 9; i++ {
 		b.ms(250)
 		if see() {
+			if red := b.nearCannon(); red < .05 { // Black Bear and others have an E button too
+				b.say("That's not the cannon", fmt.Sprintf("There's an E button here but no cannon (%.0f%% red)", red*100))
+				return false
+			}
 			return true
 		}
 		b.walk(1.5, "a") // walked past it, step back
 	}
 	return false
+}
+
+func (b *Bot) nearCannon() float64 {
+	w, h := b.size()
+	return b.view(340, h/5, w-340, h*3/5).redNear()
+}
+
+// text is the writing on the pollen bar, which changes all the time while we
+// are collecting.
+func (b *Bot) text() string {
+	w, _ := b.size()
+	return b.view(w/2+60, b.off+3, 218, 29).pollen()
 }
 
 func (b *Bot) chore(ch Chore, c Config) {

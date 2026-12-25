@@ -211,7 +211,10 @@ func (b *Bot) walkHome() bool {
 	b.focus()
 	b.clearPopups()
 	b.park()
-	b.say("Looking for my hive", "")
+	b.unlock()
+	if b.fresh {
+		b.say("Looking for my hive", "")
+	}
 	w, h := b.size()
 	b.fast("i", 15)
 	b.fast("o", 11)
@@ -234,7 +237,9 @@ func (b *Bot) walkHome() bool {
 		b.ms(450)
 	}
 	if side < 0 {
-		b.say("I'm not near my hive", "Resetting to get there")
+		if b.fresh {
+			b.say("I'm not near my hive", "Resetting to get there")
+		}
 		return false
 	}
 	b.fast("right", side) // now the hives are at the top
@@ -323,4 +328,43 @@ func (b *Bot) step(tiles float64, plus, minus string) float64 {
 	b.walk(d, k)
 	b.ms(60)
 	return math.Copysign(d, tiles)
+}
+
+// unlock turns Shift Lock off. With it on, the mouse swings the camera and
+// every direction after that is wrong. The icon at the bottom left is blue then.
+func (b *Bot) unlock() {
+	_, h := b.size()
+	if b.view(5, h-54, 50, 50).shiftLocked() {
+		b.tap("shift")
+		b.ms(200)
+	}
+}
+
+func (m *Img) shiftLocked() bool {
+	n := 0
+	for y := 0; m != nil && y < m.H; y++ {
+		for x := 0; x < m.W; x++ {
+			if r, g, b := m.at(x, y); r <= 60 && g >= 135 && g <= 190 && b >= 220 {
+				n++
+			}
+		}
+	}
+	return n >= 30
+}
+
+// redNear is how much of the view is the bright red of the cannon.
+func (m *Img) redNear() float64 {
+	if m == nil {
+		return 0
+	}
+	n, all := 0, 0
+	for y := 0; y < m.H; y += 4 {
+		for x := 0; x < m.W; x += 4 {
+			all++
+			if r, g, b := m.at(x, y); r >= 110 && g*100 <= r*42 && b*100 <= r*42 {
+				n++
+			}
+		}
+	}
+	return float64(n) / float64(max(all, 1))
 }

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-var version = "0.4.3"
+var version = "0.4.4"
 
 // where updates live (tests point this at a local folder)
 var updateBase = "https://raw.githubusercontent.com/Fastlink171/miku-bee/main/"
