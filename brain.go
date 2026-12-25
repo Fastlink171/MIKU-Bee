@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"os"
@@ -39,6 +40,7 @@ type Bot struct {
 	sawGold  string
 	quietTil time.Time // ignore the mouse until then
 	oneJob   bool
+	worth    float64 // how much the current field matters
 	field    map[string]map[string]string
 
 	// for the window
@@ -46,15 +48,22 @@ type Bot struct {
 	Log                   []string
 	Bag, SpeedNow         float64
 	Trips, Bags, Problems int
+	Kills                 int
 	Started               time.Time
 	dirty                 func()
 	view_                 map[string]FieldMem // safe copy of memory for the window
+	peek                  Peek
 }
 
 func newBot() *Bot {
 	b := &Bot{c: defaultConfig(), mem: newMemory(), held: map[string]bool{}, dirty: func() {}, Status: "Ready", Bag: -1}
 	load("settings.json", &b.c)
 	load("memory.json", b.mem)
+	for _, m := range []*map[string]time.Time{&b.mem.Killed, &b.mem.Visited, &b.mem.Boss, &b.mem.Chores} {
+		if *m == nil {
+			*m = map[string]time.Time{}
+		}
+	}
 	b.c.clean()
 	b.remember()
 	raw, _ := assets.ReadFile("assets/fields.json")
@@ -78,9 +87,46 @@ func (c *Config) clean() {
 	if c.Fields == nil {
 		c.Fields = map[string]bool{}
 	}
-	if c.Chores == nil {
-		c.Chores = map[string]bool{}
+	for _, m := range []*map[string]bool{&c.Chores, &c.Hunt, &c.Wanted} {
+		if *m == nil {
+			*m = map[string]bool{}
+		}
 	}
+	if c.Quests == nil {
+		c.Quests = map[string]Quest{}
+	}
+	c.FastSpawn = min(max(c.FastSpawn, 0), 40)
+	for i := range c.Slots {
+		c.Slots[i].When = min(max(c.Slots[i].When, 0), len(boostWhen)-1)
+		c.Slots[i].Mins = min(max(c.Slots[i].Mins, 1), 240)
+	}
+}
+
+// Peek is what the windows may show of the bot's memory.
+type Peek struct {
+	Killed, Boss, Chores map[string]time.Time
+	Used                 [6]time.Time
+	Hunts                map[string]HuntMem
+	Next                 []Option
+}
+
+// boss sets when a boss is back. The bot may be running, so it is handed over
+// through the same lock the plan uses.
+func (b *Bot) boss(k string, at time.Time) {
+	b.mu.Lock()
+	m := maps.Clone(b.mem.Boss)
+	if at.IsZero() {
+		delete(m, k)
+	} else {
+		m[k] = at
+	}
+	b.mem.Boss = m
+	b.peek.Boss = m
+	b.mu.Unlock()
+	if !b.running.Load() {
+		b.remember()
+	}
+	b.dirty()
 }
 
 // remember saves what was learned and hands the window a copy.
@@ -89,8 +135,17 @@ func (b *Bot) remember() {
 	for k, f := range b.mem.Fields {
 		v[k] = *f
 	}
+	p := Peek{Killed: maps.Clone(b.mem.Killed), Boss: maps.Clone(b.mem.Boss), Chores: maps.Clone(b.mem.Chores), Used: b.mem.Used, Hunts: map[string]HuntMem{}}
+	for k, h := range b.mem.Hunts {
+		p.Hunts[k] = *h
+	}
+	for i, o := range b.mem.plan(b.cfg(), time.Now()) {
+		if i < 4 {
+			p.Next = append(p.Next, o)
+		}
+	}
 	b.mu.Lock()
-	b.view_ = v
+	b.view_, b.peek = v, p
 	b.mu.Unlock()
 	save("memory.json", b.mem)
 	b.dirty()
@@ -100,19 +155,16 @@ func (b *Bot) cfg() Config { b.mu.Lock(); defer b.mu.Unlock(); return b.c }
 func (b *Bot) edit(f func(*Config)) {
 	b.mu.Lock()
 	// maps are replaced, not changed, so the bot can read its copy safely
-	fs, cs := map[string]bool{}, map[string]bool{}
-	for k, v := range b.c.Fields {
-		fs[k] = v
-	}
-	for k, v := range b.c.Chores {
-		cs[k] = v
-	}
-	b.c.Fields, b.c.Chores = fs, cs
+	b.c.Fields, b.c.Chores = maps.Clone(b.c.Fields), maps.Clone(b.c.Chores)
+	b.c.Hunt, b.c.Wanted, b.c.Quests = maps.Clone(b.c.Hunt), maps.Clone(b.c.Wanted), maps.Clone(b.c.Quests)
 	f(&b.c)
 	b.c.clean()
 	c := b.c
 	b.mu.Unlock()
 	save("settings.json", c)
+	if !b.running.Load() && b.view_ != nil {
+		b.remember() // refresh "up next"
+	}
 	b.dirty()
 }
 
@@ -253,7 +305,7 @@ func (b *Bot) live(job func()) {
 		b.dirty()
 	}()
 	b.mu.Lock()
-	b.Started, b.Trips, b.Bags, b.Problems = time.Now(), 0, 0, 0
+	b.Started, b.Trips, b.Bags, b.Problems, b.Kills = time.Now(), 0, 0, 0, 0
 	b.mu.Unlock()
 	b.atHive, b.misses, b.oops, b.humanN = false, 0, 0, 0
 	b.lastSeen, b.lastSent = lastInputTick(), tick()
@@ -388,19 +440,25 @@ func (b *Bot) think() {
 	if b.bag() > 2 || time.Since(b.mem.Balloon) > 45*time.Minute {
 		b.convert()
 	}
-	now := time.Now()
-	for _, ch := range choreList {
-		if c.Chores[ch.Key] && now.Sub(b.mem.Chores[ch.Key]) > ch.Every {
-			b.chore(ch, c)
-			return
-		}
-	}
-	k, why := b.mem.choose(c, now)
-	if k == "" {
-		b.say("Nothing to do", why)
+	jobs := b.mem.plan(c, time.Now())
+	if len(jobs) == 0 {
+		b.say("Nothing to do", "Tick a field, a bug or a quest")
 		panic(stopSig{})
 	}
-	b.farm(k, why, time.Duration(c.FieldMins)*time.Minute)
+	b.remember()
+	switch o := jobs[0]; o.Kind {
+	case "hunt":
+		b.hunt(o)
+	case "chore":
+		for _, ch := range choreList {
+			if ch.Key == o.Key {
+				b.chore(ch, c)
+			}
+		}
+	default:
+		b.worth = o.Score
+		b.farm(o.Key, o.Why, time.Duration(c.FieldMins)*time.Minute)
+	}
 }
 
 func (b *Bot) routeFor(k string, f *FieldMem) (string, bool) {
@@ -461,6 +519,7 @@ func (b *Bot) farm(k, why string, limit time.Duration) (ok bool) {
 		return false
 	}
 	b.mem.worked(k, got, time.Since(t0).Minutes())
+	b.mem.Visited[k] = time.Now()
 	b.mu.Lock()
 	b.Trips++
 	if full {
@@ -507,6 +566,7 @@ func (b *Bot) gather(k string, before float64, limit time.Duration) (gained floa
 			return false
 		}
 		seenAt = time.Now()
+		b.boosts(0)
 		high = math.Max(high, v)
 		if v > mark+1.5 || v < mark-5 {
 			mark, markAt = v, time.Now()
@@ -526,6 +586,12 @@ func (b *Bot) gather(k string, before float64, limit time.Duration) (gained floa
 				b.say("Leaving "+fieldName(k), "The bag stopped filling, so I've probably drifted off the field")
 			}
 			return true
+		}
+		if !b.oneJob && time.Since(start) > time.Minute {
+			if o := b.mem.better(b.cfg(), time.Now(), b.worth); o != nil {
+				b.say("Leaving "+fieldName(k), "Something better came up. "+o.Why)
+				return true
+			}
 		}
 		if time.Since(start) > limit {
 			b.say("Leaving "+fieldName(k), "Time's up here")
@@ -871,6 +937,7 @@ func (b *Bot) convert() {
 			pressed = time.Now()
 		}
 		b.ms(1000)
+		b.boosts(2)
 		if b.disconnected() {
 			b.lost("got disconnected while converting")
 		}

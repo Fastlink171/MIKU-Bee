@@ -26,6 +26,21 @@ type Config struct {
 	FieldMins    int             `json:"fieldMins"`
 	Server       string          `json:"server"`
 	Picture      string          `json:"picture"`
+
+	Hunt      map[string]bool  `json:"hunt"`
+	Wanted    map[string]bool  `json:"wanted"`
+	FastSpawn int              `json:"fastSpawn"` // Monster Respawn Time bonus, in %
+	Quests    map[string]Quest `json:"quests"`
+	Slots     [6]Slot          `json:"slots"` // hotbar 2 to 7
+	Dash      bool             `json:"dash"`
+	DashX     int              `json:"dashX"`
+	DashY     int              `json:"dashY"`
+}
+
+type Quest struct {
+	On   bool   `json:"on"`
+	Name string `json:"name"`
+	Done []bool `json:"done"`
 }
 
 func defaultConfig() Config {
@@ -73,10 +88,15 @@ type Memory struct {
 	Fields  map[string]*FieldMem `json:"fields"`
 	Chores  map[string]time.Time `json:"chores"`
 	Balloon time.Time            `json:"balloon"`
+	Hunts   map[string]*HuntMem  `json:"hunts"`
+	Killed  map[string]time.Time `json:"backAt"`  // bug@field: when it should be back
+	Visited map[string]time.Time `json:"visited"` // last trip to a field
+	Boss    map[string]time.Time `json:"boss"`
+	Used    [6]time.Time         `json:"used"` // last press of hotbar 2 to 7
 }
 
 func newMemory() *Memory {
-	return &Memory{Fields: map[string]*FieldMem{}, Chores: map[string]time.Time{}}
+	return &Memory{Fields: map[string]*FieldMem{}, Chores: map[string]time.Time{}, Hunts: map[string]*HuntMem{}, Killed: map[string]time.Time{}, Visited: map[string]time.Time{}, Boss: map[string]time.Time{}}
 }
 func (m *Memory) field(k string) *FieldMem {
 	if m.Fields[k] == nil {

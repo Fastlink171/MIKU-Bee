@@ -434,6 +434,59 @@ func (m *Img) blueBox() bool {
 	return blue >= .3 && fits >= .8 && gap < .5
 }
 
+// Bar is a health bar floating over something.
+type Bar struct{ X, Y, W int }
+
+// hurtBars finds bugs that are taking damage: a green part followed directly by
+// the dark red part. Planters use the very same green for their labels, but
+// never have the red, so they don't get mistaken for bugs.
+func (m *Img) hurtBars() (out []Bar) {
+	if m == nil {
+		return
+	}
+	red := func(x, y int) bool {
+		r, g, b := m.at(x, y)
+		return near(r, 0x6b, 2) && near(g, 0x13, 2) && near(b, 0x1a, 2)
+	}
+	green := func(x, y int) bool {
+		r, g, b := m.at(x, y)
+		return near(r, 0x1f, 2) && near(g, 0xe7, 2) && near(b, 0x44, 2)
+	}
+	for y := 0; y+4 < m.H; y += 3 {
+	scan:
+		for x := 0; x < m.W-12; x += 6 { // a bar is far wider than 6px
+			if !red(x, y) {
+				continue
+			}
+			for _, o := range out { // the same bar, a few rows down
+				if x >= o.X-4 && x <= o.X+o.W+4 && y-o.Y < 40 {
+					continue scan
+				}
+			}
+			l, r := x, x
+			for l > 0 && red(l-1, y) {
+				l--
+			}
+			for r < m.W-1 && red(r+1, y) {
+				r++
+			}
+			g := l
+			for g > 0 && green(g-1, y) {
+				g--
+			}
+			tall := 0
+			for tall < 40 && y+tall < m.H && red(x, y+tall) {
+				tall++
+			}
+			if w := r - g + 1; w >= 24 && w <= 400 && tall >= 4 && l-g >= 1 {
+				out = append(out, Bar{g, y, w})
+			}
+			x = r
+		}
+	}
+	return
+}
+
 // gold is how much of a view is hive colored, 0 to 1.
 func (m *Img) gold() float64 {
 	if m == nil {

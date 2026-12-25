@@ -39,7 +39,9 @@ BUILDING IT YOURSELF
    go build -ldflags "-H windowsgui" -o MIKU-Bee.exe .
 
 CREDIT AND LICENSE
- The field routes, small reference images and screen positions come from
+ Bug respawn times and drops come from the Bee Swarm Simulator Wiki
+ (bee-swarm-simulator.fandom.com, CC BY-SA). Quest lists, the field routes,
+ small reference images and screen positions come from
  Natro Macro (github.com/NatroTeam/NatroMacro), GPL-3.0. MIKU Bee is a
  separate program under the same license, see LICENSE.txt. Not affiliated
  with Natro Team, Onett or Roblox.

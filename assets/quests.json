@@ -1,0 +1,854 @@
+{
+"Polar Bear": {
+"Aromatic Pie": [
+[
+"Collect",
+"Rose"
+],
+[
+"Collect",
+"Pine Tree"
+],
+[
+"Kill",
+"Mantis"
+],
+[
+"Kill",
+"Ladybugs"
+]
+],
+"Beetle Brew": [
+[
+"Collect",
+"Pineapple"
+],
+[
+"Collect",
+"Dandelion"
+],
+[
+"Kill",
+"Ladybugs"
+],
+[
+"Kill",
+"RhinoBeetles"
+]
+],
+"Candied Beetles": [
+[
+"Collect",
+"Strawberry"
+],
+[
+"Collect",
+"Blue Flower"
+],
+[
+"Kill",
+"RhinoBeetles"
+]
+],
+"Exotic Salad": [
+[
+"Collect",
+"Cactus"
+],
+[
+"Collect",
+"Rose"
+],
+[
+"Collect",
+"Blue Flower"
+],
+[
+"Collect",
+"Clover"
+]
+],
+"Extreme Stir-Fry": [
+[
+"Collect",
+"Cactus"
+],
+[
+"Collect",
+"Bamboo"
+],
+[
+"Collect",
+"Dandelion"
+],
+[
+"Kill",
+"Spider"
+],
+[
+"Kill",
+"Scorpions"
+],
+[
+"Kill",
+"Werewolf"
+]
+],
+"High Protein": [
+[
+"Collect",
+"Sunflower"
+],
+[
+"Kill",
+"Mantis"
+],
+[
+"Kill",
+"Scorpions"
+],
+[
+"Kill",
+"Spider"
+]
+],
+"Ladybug Poppers": [
+[
+"Collect",
+"Blue Flower"
+],
+[
+"Kill",
+"Ladybugs"
+]
+],
+"Mantis Meatballs": [
+[
+"Collect",
+"Pine Tree"
+],
+[
+"Kill",
+"Mantis"
+]
+],
+"Prickly Pears": [
+[
+"Collect",
+"Cactus"
+]
+],
+"Pumpkin Pie": [
+[
+"Collect",
+"Pumpkin"
+],
+[
+"Collect",
+"Sunflower"
+],
+[
+"Kill",
+"Mantis"
+]
+],
+"Scorpion Salad": [
+[
+"Collect",
+"Rose"
+],
+[
+"Kill",
+"Scorpions"
+]
+],
+"Spiced Kebab": [
+[
+"Collect",
+"Clover"
+],
+[
+"Collect",
+"Bamboo"
+],
+[
+"Kill",
+"Werewolf"
+]
+],
+"Spider Pot-Pie": [
+[
+"Collect",
+"Mushroom"
+],
+[
+"Kill",
+"Spider"
+]
+],
+"Spooky Stew": [
+[
+"Collect",
+"Spider"
+],
+[
+"Collect",
+"Mushroom"
+],
+[
+"Kill",
+"Spider"
+],
+[
+"Kill",
+"Werewolf"
+]
+],
+"Strawberry Skewers": [
+[
+"Collect",
+"Strawberry"
+],
+[
+"Collect",
+"Bamboo"
+],
+[
+"Kill",
+"Scorpions"
+]
+],
+"Teriyaki Jerky": [
+[
+"Collect",
+"Pineapple"
+],
+[
+"Collect",
+"Spider"
+],
+[
+"Kill",
+"Werewolf"
+]
+],
+"Thick Smoothie": [
+[
+"Collect",
+"Strawberry"
+],
+[
+"Collect",
+"Pumpkin"
+]
+],
+"Trail Mix": [
+[
+"Collect",
+"Sunflower"
+],
+[
+"Collect",
+"Pineapple"
+]
+],
+"Petal Tabbouleh": [
+[
+"Collect",
+"Pineapple"
+],
+[
+"Collect",
+"Strawberry"
+],
+[
+"Kill",
+"RhinoBeetles"
+]
+],
+"Mashed Blooms": [
+[
+"Collect",
+"Pumpkin"
+],
+[
+"Collect",
+"Spider"
+],
+[
+"Collect",
+"Bamboo"
+],
+[
+"Kill",
+"Spider"
+]
+]
+},
+"Black Bear": {
+"Just White": [
+[
+"Collect",
+"White"
+]
+],
+"Just Red": [
+[
+"Collect",
+"Red"
+]
+],
+"Just Blue": [
+[
+"Collect",
+"Blue"
+]
+],
+"A Bit Of Both": [
+[
+"Collect",
+"Red"
+],
+[
+"Collect",
+"Blue"
+]
+],
+"Any Pollen": [
+[
+"Collect",
+"Any"
+]
+],
+"The Whole Lot": [
+[
+"Collect",
+"Red"
+],
+[
+"Collect",
+"Blue"
+],
+[
+"Collect",
+"White"
+]
+],
+"Between The Bamboo": [
+[
+"Collect",
+"Blue"
+],
+[
+"Collect",
+"Bamboo"
+]
+],
+"Play In The Pumpkins": [
+[
+"Collect",
+"White"
+],
+[
+"Collect",
+"Pumpkin"
+]
+],
+"Plundering Pineapples": [
+[
+"Collect",
+"Any"
+],
+[
+"Collect",
+"Pineapple"
+]
+],
+"Stroll In The Strawberries": [
+[
+"Collect",
+"Red"
+],
+[
+"Collect",
+"Strawberry"
+]
+],
+"Mid-Level Mission": [
+[
+"Collect",
+"Spider"
+],
+[
+"Collect",
+"Strawberry"
+],
+[
+"Collect",
+"Bamboo"
+]
+],
+"Blue Flower Bliss": [
+[
+"Collect",
+"Blue Flower"
+]
+],
+"Delve Into Dandelions": [
+[
+"Collect",
+"Dandelion"
+]
+],
+"Fun In The Sunflowers": [
+[
+"Collect",
+"Sunflower"
+]
+],
+"Mission For Mushrooms": [
+[
+"Collect",
+"Mushroom"
+]
+],
+"Leisurely Lowlands": [
+[
+"Collect",
+"Sunflower"
+],
+[
+"Collect",
+"Dandelion"
+],
+[
+"Collect",
+"Mushroom"
+],
+[
+"Collect",
+"Blue Flower"
+]
+],
+"Triple Trek": [
+[
+"Collect",
+"Mountain Top"
+],
+[
+"Collect",
+"Pepper"
+],
+[
+"Collect",
+"Coconut"
+]
+],
+"Pepper Patrol": [
+[
+"Collect",
+"Pepper"
+]
+]
+},
+"Bucko Bee": {
+"Abilities": [
+[
+"Collect",
+"Any"
+]
+],
+"Bamboo": [
+[
+"Collect",
+"Bamboo"
+]
+],
+"Bombard": [
+[
+"Collect",
+"Any"
+],
+[
+"Kill",
+"RhinoBeetles"
+],
+[
+"Get",
+"Ant"
+],
+[
+"Get",
+"Ant"
+]
+],
+"Booster": [
+[
+"Collect",
+"Any"
+],
+[
+"Get",
+"BlueBoost"
+]
+],
+"Clean-Up": [
+[
+"Collect",
+"Blue Flower"
+],
+[
+"Collect",
+"Bamboo"
+],
+[
+"Collect",
+"Pine Tree"
+]
+],
+"Extraction": [
+[
+"Collect",
+"Clover"
+],
+[
+"Collect",
+"Cactus"
+],
+[
+"Collect",
+"Pumpkin"
+]
+],
+"Flowers": [
+[
+"Collect",
+"Blue Flower"
+]
+],
+"Goo": [
+[
+"Collect",
+"Blue"
+]
+],
+"Medley": [
+[
+"Collect",
+"Any"
+],
+[
+"Collect",
+"Bamboo"
+],
+[
+"Collect",
+"Pine Tree"
+]
+],
+"Picnic": [
+[
+"Collect",
+"Blue Flower"
+],
+[
+"Collect",
+"Blue"
+],
+[
+"Feed",
+"Blueberry"
+],
+[
+"Get",
+"Ant"
+],
+[
+"Get",
+"Ant"
+]
+],
+"Pine Trees": [
+[
+"Collect",
+"Pine Tree"
+]
+],
+"Pollen": [
+[
+"Collect",
+"Blue"
+]
+],
+"Scavenge": [
+[
+"Collect",
+"Blue"
+],
+[
+"Collect",
+"Any"
+],
+[
+"Collect",
+"Blue"
+]
+],
+"Skirmish": [
+[
+"Collect",
+"Blue Flower"
+],
+[
+"Kill",
+"RhinoBeetles"
+]
+],
+"Tango": [
+[
+"Collect",
+"Blue"
+],
+[
+"Collect",
+"Any"
+],
+[
+"Kill",
+"Mantis"
+]
+],
+"Tour": [
+[
+"Collect",
+"Blue Flower"
+],
+[
+"Collect",
+"Bamboo"
+],
+[
+"Collect",
+"Pine Tree"
+],
+[
+"Kill",
+"RhinoBeetles"
+],
+[
+"Kill",
+"Mantis"
+]
+],
+"Petals": [
+[
+"Collect",
+"Pine Tree"
+],
+[
+"Collect",
+"Clover"
+],
+[
+"Collect",
+"Pineapple"
+]
+]
+},
+"Riley Bee": {
+"Abilities": [
+[
+"Collect",
+"Any"
+]
+],
+"Booster": [
+[
+"Collect",
+"Any"
+],
+[
+"Get",
+"RedBoost"
+]
+],
+"Clean-Up": [
+[
+"Collect",
+"Mushroom"
+],
+[
+"Collect",
+"Strawberry"
+],
+[
+"Collect",
+"Rose"
+]
+],
+"Extraction": [
+[
+"Collect",
+"Clover"
+],
+[
+"Collect",
+"Cactus"
+],
+[
+"Collect",
+"Pumpkin"
+]
+],
+"Goo": [
+[
+"Collect",
+"Red"
+]
+],
+"Medley": [
+[
+"Collect",
+"Any"
+],
+[
+"Collect",
+"Strawberry"
+],
+[
+"Collect",
+"Rose"
+]
+],
+"Mushrooms": [
+[
+"Collect",
+"Mushroom"
+]
+],
+"Picnic": [
+[
+"Collect",
+"Mushroom"
+],
+[
+"Collect",
+"Strawberry"
+],
+[
+"Feed",
+"Strawberry"
+],
+[
+"Get",
+"Ant"
+]
+],
+"Pollen": [
+[
+"Collect",
+"Red"
+]
+],
+"Rampage": [
+[
+"Kill",
+"All"
+],
+[
+"Kill",
+"Ladybugs"
+],
+[
+"Get",
+"Ant"
+]
+],
+"Roses": [
+[
+"Collect",
+"Rose"
+]
+],
+"Scavenge": [
+[
+"Collect",
+"Red"
+],
+[
+"Collect",
+"Any"
+],
+[
+"Collect",
+"Strawberry"
+]
+],
+"Skirmish": [
+[
+"Collect",
+"Mushroom"
+],
+[
+"Kill",
+"Ladybugs"
+]
+],
+"Strawberries": [
+[
+"Collect",
+"Strawberry"
+]
+],
+"Tango": [
+[
+"Collect",
+"Red"
+],
+[
+"Collect",
+"Any"
+],
+[
+"Kill",
+"Scorpions"
+]
+],
+"Tour": [
+[
+"Collect",
+"Mushroom"
+],
+[
+"Collect",
+"Strawberry"
+],
+[
+"Collect",
+"Rose"
+],
+[
+"Kill",
+"Ladybugs"
+],
+[
+"Kill",
+"Scorpions"
+]
+],
+"Petals": [
+[
+"Collect",
+"Strawberry"
+],
+[
+"Collect",
+"Clover"
+],
+[
+"Collect",
+"Spider"
+]
+]
+}
+}

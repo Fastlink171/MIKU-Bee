@@ -2,11 +2,13 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -185,7 +187,7 @@ func (u *UI) draw() {
 	b.mu.Lock()
 	status, why, bag, sp, bags, probs, t0 := b.Status, b.Why, b.Bag, b.SpeedNow, b.Bags, b.Problems, b.Started
 	log := append([]string(nil), b.Log[max(0, len(b.Log)-40):]...)
-	mem := b.view_
+	mem, peek := b.view_, b.peek
 	b.mu.Unlock()
 	run := b.running.Load()
 	u.hots = u.hots[:0]
@@ -196,34 +198,34 @@ func (u *UI) draw() {
 	u.ink("title", 24, 0, 1)
 	u.title("MIKU Bee", 28, 14, 230, 54, 42, cText, left)
 	for i, n := range tabNames {
-		x := 604 + i*76
+		x := 402 + i*72
 		col := cDim
-		if u.tab == i || u.over(x, 14, 72, 44) {
+		if u.tab == i || u.over(x, 14, 68, 44) {
 			col = cText
 		}
-		u.text(n, x, 18, 72, 34, 14, 600, col, mid)
+		u.text(n, x, 18, 68, 34, 14, 600, col, mid)
 		if u.tab == i {
-			u.ink("tab", x+12, 47, 1)
+			u.ink("tab", x+10, 47, 1)
 		}
-		u.hots = append(u.hots, hot{x, 14, 72, 44, func() { u.show(i) }})
+		u.hots = append(u.hots, hot{x, 14, 68, 44, func() { u.show(i) }})
 	}
 	if run {
 		u.button("Stop  F8", 916, 18, 84, 34, true, b.stop)
 	} else {
 		u.button("Start  F6", 916, 18, 84, 34, true, func() { u.commit(); b.start() })
 	}
-	if next != nil && !busy && u.tab != 3 {
+	if next != nil && !busy && u.tab != tabApp {
 		u.button("Update to "+next.Version, 28, 520, 150, 34, true, u.update)
 	}
 
 	switch u.tab {
-	case 0:
+	case tabHome:
 		const x, w = 684, 296 // the panel's inside
 		u.panel(664, 72, 336, 484)
 		u.title(status, x, 82, w, 40, 26, cText, left)
 		y := 126
 		if why == "" && len(log) == 0 {
-			why = "Stand on your hive in Bee Swarm, then press Check my setup."
+			why = "Stand on your hive in Bee Swarm, then press Check setup."
 		}
 		if h := u.para(why, x, y, w, 80, 14, cDim); h > 0 {
 			y += h
@@ -276,9 +278,14 @@ func (u *UI) draw() {
 			}
 			y += h + 5
 		}
-		u.button("Check my setup", x, 508, 144, 34, false, func() { u.commit(); b.test(b.checkSetup) })
-		u.button("Problem pictures", x+152, 508, 144, 34, false, func() { openURL(filepath.Join(dataDir(), "problems")) })
-	case 1:
+		u.button("Check setup", x, 508, 94, 34, false, func() { u.commit(); b.test(b.checkSetup) })
+		u.button("Dashboard", x+202, 508, 94, 34, false, func() {
+			on := !b.cfg().Dash
+			b.edit(func(c *Config) { c.Dash = on })
+			dash.show(on)
+		})
+		u.button("Pictures", x+101, 508, 94, 34, false, func() { openURL(filepath.Join(dataDir(), "problems")) })
+	case tabFields:
 		u.panel(604, 72, 396, 484)
 		u.text("Tick what you've unlocked. I'll try each one and favor the best.", 622, 82, 362, 22, 12, 400, cDim, left)
 		for i, f := range fieldList {
@@ -296,12 +303,156 @@ func (u *UI) draw() {
 		}
 		u.button("Forget results", 806+8, 108+8*42+3, 166, 26, false, func() {
 			if !b.running.Load() {
-				b.mem = newMemory()
+				b.mem.Fields, b.mem.Hunts = map[string]*FieldMem{}, map[string]*HuntMem{}
 				b.remember()
 			}
 		})
 		u.toggle(c.Learn, "Pick the best field by itself", "Off means it takes turns between ticked fields", 622, 500, 360, func() { b.edit(func(c *Config) { c.Learn = !c.Learn }) })
-	case 2:
+	case tabBugs:
+		u.panel(604, 72, 396, 484)
+		u.text("I only go after bugs that help a quest, drop something you want, or are ticked here.", 622, 80, 362, 34, 12, 400, cDim, wrap)
+		for i, m := range mobs {
+			x, y := 622+(i%2)*184, 116+(i/2)*42
+			v, why := c.value(m)
+			at := time.Time{}
+			for j, f := range m.Fields {
+				if t := peek.Killed[bugID(m.Key, f)]; j == 0 || t.Before(at) {
+					at = t
+				}
+			}
+			note, _ := left2(at, time.Now())
+			switch {
+			case v == 0:
+				note = "ignored"
+			case strings.HasPrefix(why, "your quest"):
+				note += ", for a quest"
+			case strings.HasPrefix(why, "it can"):
+				note += ", for items"
+			}
+			u.toggle(c.Hunt[m.Key], m.Name, "", x, y, 170, func() { b.edit(func(c *Config) { c.Hunt[m.Key] = !c.Hunt[m.Key] }) })
+			u.text(note, x+42, y+23, 140, 15, 11, 400, cDim, left)
+		}
+		u.title("Items I want", 622, 242, 200, 30, 19, cText, left)
+		for i, it := range wantable {
+			x, y := 622+(i%3)*122, 274+(i/3)*28
+			on := c.Wanted[it]
+			fill, a, la := 0xffffff, .06, .25
+			col := cDim
+			if on {
+				fill, a, la, col = cGold, .22, .9, cText
+			}
+			u.boxA(x, y, 114, 24, 8, fill, a, cGold, la)
+			u.text(it, x+4, y, 106, 24, 12, 600, col, mid)
+			u.hots = append(u.hots, hot{x, y, 114, 24, func() { b.edit(func(c *Config) { c.Wanted[it] = !c.Wanted[it] }) }})
+		}
+		u.title("Boss timers", 622, 418, 200, 30, 19, cText, left)
+		for i, x := range bosses {
+			px, py := 622+(i%3)*122, 450+(i/3)*28
+			t, ok := peek.Boss[x.Key]
+			lab := strings.TrimSuffix(x.Name, " Chick")
+			if ok {
+				s, _ := left2(t, time.Now())
+				lab = strings.Fields(x.Name)[0] + " " + s
+			}
+			u.button(lab, px, py, 114, 24, false, func() {
+				switch u.menu([]string{"Killed it just now", "It's ready now", "Stop tracking"}, px, py+24) {
+				case 0:
+					b.boss(x.Key, time.Now().Add(b.cfg().respawn(x.Respawn)))
+				case 1:
+					b.boss(x.Key, time.Now())
+				case 2:
+					b.boss(x.Key, time.Time{})
+				}
+			})
+		}
+		u.label("Faster monster respawn, %", "Your bonus, for example 15 from Gifted Vicious", 622, 508)
+	case tabQuests:
+		u.panel(604, 72, 396, 484)
+		u.text("Switch on a quest giver and pick the quest you're on. I'll go for its fields and bugs. Click a goal once it's done.", 622, 80, 362, 34, 12, 400, cDim, wrap)
+		y := 118
+		for _, g := range givers {
+			q := c.Quests[g]
+			u.toggle(q.On, g, "", 622, y, 170, func() {
+				b.edit(func(c *Config) { q := c.Quests[g]; q.On = !q.On; c.Quests[g] = q })
+			})
+			lab := q.Name
+			if lab == "" {
+				lab = "Pick quest"
+			}
+			u.button(lab, 806, y, 176, 28, false, func() {
+				names := slices.Sorted(maps.Keys(questBook[g]))
+				if i := u.menu(names, 806, y+28); i >= 0 {
+					b.edit(func(c *Config) { c.Quests[g] = Quest{On: true, Name: names[i]} })
+				}
+			})
+			y += 34
+			if !q.On {
+				continue
+			}
+			for i, goal := range questBook[g][q.Name] {
+				if y > 526 {
+					break
+				}
+				done := i < len(q.Done) && q.Done[i]
+				col, mark := cText, "\u25CB "
+				if done {
+					col, mark = cDim, "\u25CF "
+				}
+				u.text(mark+goal.String(), 664, y, 316, 20, 12, 400, col, left)
+				u.hots = append(u.hots, hot{640, y, 340, 20, func() {
+					b.edit(func(c *Config) {
+						q := c.Quests[g]
+						d := make([]bool, len(questBook[g][q.Name]))
+						copy(d, q.Done)
+						d[i] = !d[i]
+						q.Done = d
+						c.Quests[g] = q
+					})
+				}})
+				y += 20
+			}
+			y += 6
+		}
+	case tabBoosts:
+		u.panel(604, 72, 396, 484)
+		u.text("I never use an item unless its switch is on. Put the item in that hotbar slot in the game first.", 622, 80, 362, 34, 12, 400, cDim, wrap)
+		for i := range c.Slots {
+			sl, y := c.Slots[i], 122+i*66
+			lab := sl.Item
+			if lab == "" {
+				lab = "Pick item"
+			}
+			u.toggle(sl.On, fmt.Sprintf("Slot %d", i+2), "", 622, y, 100, func() {
+				if b.cfg().Slots[i].Item == "" {
+					return // nothing chosen yet
+				}
+				b.edit(func(c *Config) { c.Slots[i].On = !c.Slots[i].On })
+			})
+			u.button(lab, 736, y, 146, 28, false, func() {
+				var names []string
+				for _, it := range boostItems {
+					names = append(names, fmt.Sprintf("%s (%d min)", it.Name, it.Mins))
+				}
+				if k := u.menu(names, 736, y+28); k >= 0 {
+					b.edit(func(c *Config) {
+						c.Slots[i].Item, c.Slots[i].Mins, c.Slots[i].On = boostItems[k].Name, boostItems[k].Mins, false
+					})
+				}
+			})
+			u.button(fmt.Sprintf("%d min", sl.Mins), 890, y, 92, 28, false, func() {
+				opts := []int{1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120}
+				var names []string
+				for _, o := range opts {
+					names = append(names, fmt.Sprintf("Every %d min", o))
+				}
+				if k := u.menu(names, 890, y+28); k >= 0 {
+					b.edit(func(c *Config) { c.Slots[i].Mins = opts[k] })
+				}
+			})
+			u.text("Use it", 664, y+32, 66, 24, 12, 400, cDim, left)
+			u.button(boostWhen[sl.When], 736, y+32, 146, 24, false, func() { b.edit(func(c *Config) { c.Slots[i].When = (c.Slots[i].When + 1) % len(boostWhen) }) })
+		}
+	case tabSettings:
 		u.panel(604, 72, 396, 484)
 		u.ink("bee", 916, 500, .9)
 		u.heading("Your character", 624, 80)
@@ -315,7 +466,7 @@ func (u *UI) draw() {
 		for i, ch := range choreList {
 			u.toggle(c.Chores[ch.Key], ch.Name, "", 624, 394+i*36, 356, func() { b.edit(func(c *Config) { c.Chores[ch.Key] = !c.Chores[ch.Key] }) })
 		}
-	case 3:
+	case tabApp:
 		u.panel(604, 72, 396, 484)
 		u.ink("bee", 916, 440, .9)
 		u.toggle(c.PauseOnTouch, "Pause when I use the PC", "Lets go the moment you touch mouse or keyboard", 624, 82, 356, func() { b.edit(func(c *Config) { c.PauseOnTouch = !c.PauseOnTouch }) })
@@ -340,7 +491,7 @@ func (u *UI) draw() {
 		}
 		u.button("Open app folder", 782, 500, 130, 34, false, func() { openURL(dataDir()) })
 	}
-	if u.tab >= 2 {
+	if u.tab >= tabBugs {
 		for _, r := range editSpots { // frames for the text boxes
 			if r.tab == u.tab {
 				u.boxA(r.x-8, r.y-4, r.w+16, 30, 7, cInk, 1, cLine, .35)
@@ -349,7 +500,33 @@ func (u *UI) draw() {
 	}
 }
 
-var tabNames = []string{"Home", "Fields", "Settings", "App"}
+const (
+	tabHome = iota
+	tabFields
+	tabBugs
+	tabQuests
+	tabBoosts
+	tabSettings
+	tabApp
+)
+
+var tabNames = []string{"Home", "Fields", "Bugs", "Quests", "Boosts", "Settings", "App"}
+
+// menu pops up a list to pick from. It returns -1 if nothing was picked.
+func (u *UI) menu(items []string, x, y int) int {
+	m := call(user32, "CreatePopupMenu")
+	defer call(user32, "DestroyMenu", m)
+	for i, s := range items {
+		fl := uintptr(0)
+		if i > 0 && i%24 == 0 {
+			fl = 0x20 // start another column
+		}
+		call(user32, "AppendMenuW", m, fl, uintptr(i+1), u16(strings.ReplaceAll(s, "&", "&&")))
+	}
+	p := point{int32(u.s(x)), int32(u.s(y))}
+	call(user32, "ClientToScreen", u.h, ptr(&p))
+	return int(int32(call(user32, "TrackPopupMenu", m, 0x100, uintptr(p.X), uintptr(p.Y), 0, u.h, 0))) - 1
+}
 
 func (u *UI) label(s, n string, x, y int) {
 	u.text(s, x, y, 260, 22, 14, 600, cText, left)
@@ -359,7 +536,7 @@ func (u *UI) label(s, n string, x, y int) {
 // ---- text boxes on the Settings tab ----
 
 var editSpots = map[string]struct{ tab, x, y, w int }{
-	"speed": {2, 916, 122, 56}, "slot": {2, 916, 168, 56}, "mins": {2, 916, 214, 56}, "idle": {3, 916, 188, 56}, "server": {3, 632, 324, 340}}
+	"speed": {tabSettings, 916, 122, 56}, "slot": {tabSettings, 916, 168, 56}, "mins": {tabSettings, 916, 214, 56}, "idle": {tabApp, 916, 188, 56}, "server": {tabApp, 632, 324, 340}, "fast": {tabBugs, 916, 516, 56}}
 
 func (u *UI) setPicture(path string) {
 	p, err := background(path, u.cv.W, u.cv.H)
@@ -442,9 +619,10 @@ func (u *UI) fill() {
 	set("mins", strconv.Itoa(c.FieldMins))
 	set("idle", strconv.Itoa(c.IdleMins))
 	set("server", c.Server)
+	set("fast", strconv.Itoa(c.FastSpawn))
 }
 func (u *UI) commit() {
-	if u.tab < 2 {
+	if u.tab < tabBugs {
 		return
 	}
 	get := func(n string) string {
@@ -466,13 +644,16 @@ func (u *UI) commit() {
 			c.IdleMins = v
 		}
 		c.Server = get("server")
+		if v, e := strconv.Atoi(get("fast")); e == nil {
+			c.FastSpawn = v
+		}
 	})
 	u.fill()
 }
 func (u *UI) show(tab int) {
 	u.commit()
 	u.tab = tab
-	if tab >= 2 {
+	if tab >= tabBugs {
 		u.fill()
 	}
 	for n, e := range u.edits {
@@ -488,6 +669,9 @@ func (u *UI) show(tab int) {
 
 func proc(h uintptr, m uint32, w, l uintptr) uintptr {
 	u := ui
+	if dash != nil && h == dash.h {
+		return dash.proc(m, w, l)
+	}
 	switch m {
 	case 0x0F: // paint, drawn off-screen first so it never flickers
 		var p paint
@@ -517,7 +701,7 @@ func proc(h uintptr, m uint32, w, l uintptr) uintptr {
 		u.mx, u.my = int(int16(l)), int(int16(l>>16))
 		for _, a := range u.hots {
 			if u.over(a.x, a.y, a.w, a.h) {
-				if u.tab >= 2 && a.y > 60 {
+				if u.tab >= tabBugs && a.y > 60 {
 					u.commit()
 				}
 				a.f()
@@ -527,6 +711,15 @@ func proc(h uintptr, m uint32, w, l uintptr) uintptr {
 		call(user32, "InvalidateRect", h, 0, 0)
 	case 0x113: // once a second
 		if u.b.running.Load() && call(user32, "IsIconic", h) == 0 {
+			call(user32, "InvalidateRect", h, 0, 0)
+		}
+		if u.b.cfg().Dash {
+			call(user32, "InvalidateRect", dash.h, 0, 0)
+			if u.secs%5 == 0 { // games like to push themselves in front
+				call(user32, "SetWindowPos", dash.h, ^uintptr(0), 0, 0, 0, 0, 0x13)
+			}
+		}
+		if (u.tab == tabBugs || u.tab == tabHome) && call(user32, "IsIconic", h) == 0 && !u.b.running.Load() {
 			call(user32, "InvalidateRect", h, 0, 0)
 		}
 		if u.secs++; u.secs%(6*3600) == 0 {
@@ -611,7 +804,13 @@ func main() {
 	call(user32, "RegisterHotKey", ui.h, 1, 0x4000, 0x75)
 	call(user32, "RegisterHotKey", ui.h, 2, 0x4000, 0x77)
 	call(user32, "SetTimer", ui.h, 1, 1000, 0)
+	dash = newDash(ui)
+	b.dirty = func() {
+		call(user32, "InvalidateRect", ui.h, 0, 0)
+		call(user32, "InvalidateRect", dash.h, 0, 0)
+	}
 	call(user32, "ShowWindow", ui.h, 5)
+	dash.show(b.cfg().Dash)
 	devHooks()
 	var m msg
 	for int32(call(user32, "GetMessageW", ptr(&m), 0, 0, 0)) > 0 {
