@@ -193,39 +193,43 @@ func (m *Img) allBlack() bool {
 	return true
 }
 
-// hudOffset finds the honey/pollen bar in a 60x100 strip starting at the
-// middle of the window. ok=false means the game HUD is not on screen.
+// hudOffset finds the pollen bar in a 90x100 strip that starts 20px right of
+// the window's middle. It goes by shape and color, not by the word "Pollen",
+// because Roblox doesn't draw text the same way on every PC.
+// The strip must show: light label, then the bar's own colored block about 29px
+// tall with the label's light frame above and below it.
 func (m *Img) hudOffset() (int, bool) {
-	t := tmpl["toppollen"]
-	best, off := math.MaxInt, 0 // the closest match wins, a loose one can be a few pixels out
-	for y := 0; y+t.H <= m.H; y++ {
-		for x := 0; x+t.W <= m.W; x++ {
-			if !m.matchAt(t, x, y, 20) {
-				continue
-			}
-			flat := true // a plain dark panel would match too, so rule it out
-			for yy := y; yy < y+t.H && flat; yy++ {
-				for xx := x; xx < x+t.W; xx++ {
-					r, g, b := m.at(xx, yy)
-					if !near(r, 0x12, 20) || !near(g, 0x15, 20) || !near(b, 0x17, 20) {
-						flat = false
-						break
-					}
-				}
-			}
-			if !flat {
-				d := 0
-				for _, p := range t.px {
-					r, g, b := m.at(x+p.x, y+p.y)
-					d += max(r-p.r, p.r-r) + max(g-p.g, p.g-g) + max(b-p.b, p.b-b)
-				}
-				if d < best {
-					best, off = d, y-14
-				}
+	const label, bar = 35, 42 // columns: x=mid+55 is the label, x=mid+62 the bar
+	light := func(x, y int) bool {
+		if y < 0 || y >= m.H {
+			return false
+		}
+		r, g, b := m.at(x, y)
+		return min(r, g, b) >= 140 && max(r, g, b)-min(r, g, b) <= 40
+	}
+	inBar := func(y int) bool {
+		r, g, b := m.at(bar, y)
+		return bagPercent(r, g, b) >= 0
+	}
+	for y := 1; y < m.H; y++ {
+		if !inBar(y) || inBar(y-1) {
+			continue
+		}
+		end := y
+		for end < m.H && inBar(end) {
+			end++
+		}
+		h, side := end-y, 0
+		for k := y; k < end; k++ {
+			if light(label, k) {
+				side++
 			}
 		}
+		if h >= 24 && h <= 34 && side >= h*8/10 && light(bar, y-2) && light(bar, end+1) {
+			return y - 3, true
+		}
 	}
-	return off, best != math.MaxInt
+	return 0, false
 }
 
 // The bag bar changes color smoothly from green (empty) to red (full).
@@ -282,6 +286,124 @@ func newSpeed(shown float64) Speed {
 	return Speed{Base: shown}
 }
 
+// Shapes of the numbers on buff icons, 6x9 cells of how filled each part is.
+var digitShapes = [10][54]uint8{
+	{0, 34, 99, 69, 19, 0, 19, 79, 49, 69, 89, 19, 84, 79, 0, 9, 84, 39, 99, 19, 0, 0, 79, 54, 99, 19, 0, 0, 79, 99, 99, 19, 0, 0, 79, 54, 84, 79, 0, 9, 84, 39, 39, 89, 49, 69, 89, 19, 9, 39, 99, 99, 34, 0},       // 0
+	{99, 99, 99, 99, 99, 99, 49, 49, 79, 99, 99, 99, 0, 0, 14, 54, 99, 99, 0, 0, 0, 39, 99, 99, 0, 0, 0, 39, 99, 99, 0, 0, 0, 39, 99, 99, 0, 0, 0, 39, 99, 99, 0, 0, 0, 39, 99, 99, 0, 0, 0, 39, 99, 99},             // 1
+	{6, 24, 80, 80, 24, 6, 61, 74, 49, 49, 74, 24, 24, 12, 0, 0, 49, 80, 0, 0, 0, 24, 61, 24, 0, 0, 37, 86, 49, 12, 0, 37, 92, 18, 0, 0, 43, 86, 18, 0, 0, 0, 99, 74, 49, 49, 49, 49, 99, 99, 99, 99, 99, 99},        // 2
+	{3, 45, 99, 99, 45, 3, 14, 84, 49, 49, 84, 56, 3, 17, 0, 0, 70, 99, 0, 0, 0, 56, 99, 35, 0, 0, 0, 28, 84, 99, 0, 0, 0, 0, 17, 88, 24, 17, 0, 0, 17, 88, 99, 84, 49, 49, 84, 56, 24, 45, 99, 99, 45, 3},           // 3
+	{0, 0, 0, 16, 99, 33, 0, 0, 16, 82, 99, 33, 0, 0, 82, 49, 99, 33, 0, 16, 66, 0, 99, 33, 16, 82, 33, 0, 99, 33, 82, 99, 0, 0, 99, 33, 74, 74, 74, 74, 99, 82, 0, 0, 0, 0, 99, 33, 0, 0, 0, 0, 99, 33},             // 4
+	{24, 99, 99, 99, 99, 99, 24, 99, 61, 49, 49, 49, 24, 99, 24, 0, 0, 0, 43, 99, 43, 24, 24, 6, 61, 99, 99, 99, 99, 61, 6, 24, 24, 24, 61, 99, 18, 0, 0, 0, 49, 99, 86, 49, 49, 49, 74, 99, 43, 99, 99, 99, 61, 24}, // 5
+	{0, 5, 52, 88, 23, 0, 5, 54, 83, 26, 0, 0, 14, 83, 25, 0, 0, 0, 75, 91, 71, 71, 20, 0, 97, 90, 90, 90, 83, 88, 84, 0, 0, 0, 0, 84, 91, 32, 0, 0, 32, 91, 44, 88, 63, 63, 88, 99, 2, 41, 99, 99, 41, 17},          // 6
+	{99, 99, 99, 99, 99, 99, 99, 66, 49, 49, 99, 66, 99, 33, 0, 0, 99, 33, 0, 0, 0, 66, 90, 24, 0, 0, 16, 82, 66, 0, 0, 0, 33, 99, 16, 0, 0, 0, 99, 82, 0, 0, 0, 0, 99, 33, 0, 0, 0, 49, 74, 8, 0, 0},                // 7
+	{3, 45, 99, 99, 45, 3, 56, 84, 49, 49, 84, 56, 99, 70, 0, 0, 70, 99, 14, 99, 99, 99, 99, 14, 56, 84, 49, 49, 84, 56, 88, 17, 0, 0, 17, 88, 88, 17, 0, 0, 17, 88, 56, 84, 49, 49, 84, 56, 3, 45, 99, 99, 45, 3},   // 8
+	{6, 24, 80, 80, 24, 6, 61, 74, 49, 49, 74, 61, 99, 49, 0, 0, 49, 99, 80, 61, 24, 24, 61, 99, 12, 49, 86, 99, 99, 61, 0, 0, 18, 43, 99, 24, 0, 0, 0, 43, 86, 18, 0, 0, 37, 86, 24, 0, 0, 0, 74, 18, 0, 0},         // 9
+}
+
+// stack reads the "x3" on a buff icon. The icon can be as white as the number,
+// so it looks for light shapes closed in by the number's dark outline.
+// 0 means there is no number.
+func (m *Img) stack(x0, y0, x1, y1 int) int {
+	x1, y1 = min(x1, m.W), min(y1, m.H)
+	w, h := x1-x0, y1-y0
+	if w < 10 || h < 10 {
+		return 0
+	}
+	light := func(x, y int) bool { r, g, b := m.at(x0+x, y0+y); return min(r, g, b) >= 190 }
+	seen := make([]bool, w*h)
+	type shape struct {
+		px         []int
+		l, t, r, b int
+	}
+	var found []shape
+	for x := 0; x < w; x++ { // left to right, so shapes come out in reading order
+		for y := 0; y < h; y++ {
+			if seen[y*w+x] || !light(x, y) {
+				continue
+			}
+			s := shape{px: []int{y*w + x}, l: x, t: y, r: x, b: y}
+			seen[y*w+x] = true
+			for k := 0; k < len(s.px); k++ {
+				cx, cy := s.px[k]%w, s.px[k]/w
+				s.l, s.r, s.t, s.b = min(s.l, cx), max(s.r, cx), min(s.t, cy), max(s.b, cy)
+				for _, d := range [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+					nx, ny := cx+d[0], cy+d[1]
+					if nx >= 0 && ny >= 0 && nx < w && ny < h && !seen[ny*w+nx] && light(nx, ny) {
+						seen[ny*w+nx] = true
+						s.px = append(s.px, ny*w+nx)
+					}
+				}
+			}
+			if len(s.px) >= 8 && s.l > 0 && s.t > 0 && s.r < w-1 && s.b < h-1 {
+				found = append(found, s)
+			}
+		}
+	}
+	n, tall := 0, 0
+	for _, s := range found {
+		tall = max(tall, s.b-s.t+1)
+	}
+	for _, s := range found {
+		if (s.b-s.t+1)*10 < tall*9 {
+			continue // the "x" is shorter than the numbers
+		}
+		sw, sh := float64(s.r-s.l+1), float64(s.b-s.t+1)
+		if sh < 7 {
+			return 0
+		}
+		d := 1 // only a 1 is thin
+		if sw >= sh*.45 {
+			on := map[int]bool{}
+			for _, p := range s.px {
+				on[p] = true
+			}
+			best := math.MaxFloat64
+			var cell [54]float64
+			for y := s.t; y <= s.b; y++ {
+				for x := s.l; x <= s.r; x++ {
+					if !on[y*w+x] {
+						continue
+					}
+					// share this pixel out over the 6x9 cells it touches
+					xa, xb := float64(x-s.l)*6/sw, float64(x-s.l+1)*6/sw
+					ya, yb := float64(y-s.t)*9/sh, float64(y-s.t+1)*9/sh
+					for j := int(ya); float64(j) < yb && j < 9; j++ {
+						for i := int(xa); float64(i) < xb && i < 6; i++ {
+							cell[j*6+i] += 99 * (math.Min(xb, float64(i+1)) - math.Max(xa, float64(i))) * (math.Min(yb, float64(j+1)) - math.Max(ya, float64(j)))
+						}
+					}
+				}
+			}
+			for k, ref := range digitShapes {
+				e := 0.0
+				for i, v := range ref {
+					e += math.Abs(cell[i] - float64(v))
+				}
+				if e < best {
+					best, d = e, k
+				}
+			}
+			if best/54 > 36 {
+				return 0
+			}
+		}
+		n = n*10 + d
+	}
+	if n > 10 {
+		return 0
+	}
+	return n
+}
+
+// eButton spots the white "E" key in a prompt by its shape: a flat light block
+// at least 50x4. It works however the text is drawn.
+func (m *Img) eButton() bool {
+	if m == nil {
+		return false
+	}
+	return m.has("e_button", 2) || m.countBlocks(0xeeeef2, 7, 46, 4, 1) > 0
+}
+
 func flat(m *Img, x, y, w, rgb, tol int) bool {
 	if r, _, _ := m.at(x+w-1, y); !near(r, rgb>>16&255, tol) { // far end first: skips most spots at once
 		return false
@@ -330,16 +452,7 @@ func (s Speed) now(m *Img) (float64, string) {
 	}
 	coconut := haste >= 2
 	if haste > 0 {
-		stack := 1
-		for d := 9; d >= 1; d-- {
-			if _, _, ok := m.find("d"+string(rune('0'+d)), x1+2*y1-44, max(0, y1-18), x1+2*y1-14, y1-1, 0); ok {
-				if stack = d; d == 1 {
-					stack = 10
-				}
-				break
-			}
-		}
-		haste = stack
+		haste = max(1, m.stack(x1, max(0, y1-17), x1+38, y1+1)) // no number means x1
 	}
 	bear, plus, oil, smoothie := false, false, false, false
 	if m != nil && m.H >= 27 {

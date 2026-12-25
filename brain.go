@@ -180,7 +180,7 @@ func (b *Bot) prompt() *Img { w, _ := b.size(); return b.view(w/2-200, b.off, 40
 
 func (b *Bot) hivePrompt() bool {
 	m := b.prompt()
-	return m.has("makehoney", 2) || m.has("collectpollen", 2) || m.has("colhey", 5)
+	return m.has("makehoney", 2) || m.has("collectpollen", 2) || m.has("colhey", 5) || m.eButton()
 }
 func (b *Bot) bag() float64 {
 	w, _ := b.size()
@@ -200,7 +200,7 @@ func (b *Bot) disconnected() bool {
 }
 func (b *Bot) findHUD() bool {
 	w, _ := b.size()
-	m := b.view(w/2, 0, 60, 100)
+	m := b.view(w/2+20, 0, 90, 100)
 	if m == nil {
 		return false
 	}
@@ -485,15 +485,19 @@ func (b *Bot) gather(k string, before float64, limit time.Duration) (gained floa
 	}
 	b.say("Farming "+fieldName(k), "")
 	start, mark, markAt := time.Now(), before, time.Now()
-	high, fullFor := before, 0
+	high, fullFor, seenAt := before, 0, time.Now()
 	look := func() bool { // true = time to go
 		if b.disconnected() {
 			b.lost("got disconnected")
 		}
 		v := b.bag()
 		if v < 0 {
+			if time.Since(seenAt) > 15*time.Second {
+				b.lost("the bag bar disappeared")
+			}
 			return false
 		}
+		seenAt = time.Now()
 		high = math.Max(high, v)
 		if v > mark+1.5 || v < mark-5 {
 			mark, markAt = v, time.Now()
@@ -825,7 +829,7 @@ func (b *Bot) faceHive(w, h int) bool {
 }
 
 func (b *Bot) convert() {
-	e := func() bool { w, _ := b.size(); return b.view(w/2-200, b.off+36, 400, 120).has("e_button", 2) }
+	e := func() bool { w, _ := b.size(); return b.view(w/2-200, b.off+36, 400, 120).eButton() }
 	if !e() {
 		return
 	}
@@ -836,9 +840,11 @@ func (b *Bot) convert() {
 	}
 	b.say("Making honey", why)
 	start, last, lastAt, empty := time.Now(), b.bag(), time.Now(), 0
+	var pressed time.Time
 	for {
-		if b.prompt().has("makehoney", 2) {
-			b.press("e", 100)
+		if b.prompt().has("makehoney", 2) || (last > 2 && time.Since(lastAt) > 4*time.Second && time.Since(pressed) > 8*time.Second) {
+			b.press("e", 100) // it says Make Honey, or the bag just isn't going down
+			pressed = time.Now()
 		}
 		b.ms(1000)
 		if b.disconnected() {
@@ -877,7 +883,8 @@ func (b *Bot) toRamp() {
 
 // toCannon hops onto the ramp and walks until it actually sees the cannon prompt.
 func (b *Bot) toCannon() {
-	see := func() bool { return b.prompt().has("redcannon", 2) }
+	away := false // once we're off the hive pads, the only prompt here is the cannon's
+	see := func() bool { m := b.prompt(); return m.has("redcannon", 2) || (away && m.eButton()) }
 	b.down("space")
 	b.down("d")
 	b.ms(100)
@@ -886,6 +893,8 @@ func (b *Bot) toCannon() {
 	b.down("w")
 	b.goTiles(1.5)
 	b.up("w")
+	b.goTiles(1)
+	away = true
 	got := b.goUntil(60, see)
 	b.up("d")
 	for i := 0; got && i < 9; i++ {
@@ -906,7 +915,7 @@ func (b *Bot) chore(ch Chore, c Config) {
 	b.travel(ch.Key, f)
 	b.ms(500)
 	w, _ := b.size()
-	if b.view(w/2-200, b.off+36, 400, 120).has("e_button", 2) {
+	if b.view(w/2-200, b.off+36, 400, 120).eButton() {
 		b.press("e", 100)
 		b.ms(600)
 		b.say("Got the "+ch.Name, "")
@@ -993,15 +1002,12 @@ func (b *Bot) claimHive(want int) {
 		b.taps("o", 8)
 		b.run(toSlot[s-1])
 		b.ms(600)
-		if b.prompt().has("claimhive", 2) {
+		// Without a hive, the only pads that offer anything are free ones.
+		if b.prompt().has("claimhive", 2) || b.hivePrompt() {
 			b.press("e", 100)
 			b.ms(800)
 			b.edit(func(c *Config) { c.HiveSlot = s })
 			b.say("Claimed a hive", fmt.Sprintf("Slot %d", s))
-			return
-		}
-		if b.hivePrompt() { // already ours
-			b.edit(func(c *Config) { c.HiveSlot = s })
 			return
 		}
 	}
@@ -1012,6 +1018,13 @@ func (b *Bot) claimHive(want int) {
 
 func (b *Bot) checkSetup() {
 	bad := 0
+	defer func() { // keep what I saw, it's the quickest way to fix a wrong reading
+		if x, y, w, h := clientRect(b.hwnd); w > 0 {
+			if m, err := grab(x, y, w, h); err == nil {
+				m.savePNG(filepath.Join(dataDir(), "problems", "check.png"))
+			}
+		}
+	}()
 	tell := func(ok bool, good, fix string) {
 		if ok {
 			b.say("OK", good)
@@ -1037,7 +1050,7 @@ func (b *Bot) checkSetup() {
 		tell(v >= 0, fmt.Sprintf("Bag looks about %.0f%% full", v), "I can see the bar but not how full your bag is")
 		b.speed = newSpeed(b.cfg().WalkSpeed)
 		s := b.speedNow()
-		b.say("OK", fmt.Sprintf("Reading your speed as %.1f right now%s", s, map[bool]string{true: " with" + b.Buffs}[b.Buffs != ""]))
+		b.say("OK", fmt.Sprintf("I read your speed as %.1f right now%s", s, map[bool]string{true: " with" + b.Buffs}[b.Buffs != ""]))
 		tell(b.hivePrompt(), "You're at your hive", "Stand on your own hive pad and check again so I can read the hive sign")
 	}
 	if bad == 0 {

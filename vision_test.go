@@ -1,7 +1,9 @@
 package main
 
 import (
+	"image/png"
 	"math"
+	"os"
 	"testing"
 	"time"
 )
@@ -24,27 +26,67 @@ func (m *Img) stamp(n string, x, y int) {
 }
 
 func TestHUDPosition(t *testing.T) {
-	for _, off := range []int{0, 8, 36} {
-		m := blank(60, 100, 0x3f7a35)
-		for y := off; y < off+30; y++ {
-			for x := 0; x < 60; x++ {
-				m.set(x, y, 0x12, 0x15, 0x17)
+	for _, off := range []int{2, 22, 36} {
+		for _, c := range bagCurve {
+			m := blank(90, 100, 0x3f7a35)
+			for y := off - 1; y < off+36; y++ {
+				for x := 0; x < 90; x++ {
+					m.set(x, y, 222, 221, 220)
+				}
 			}
-		}
-		if _, ok := m.hudOffset(); ok {
-			t.Fatal("an empty dark bar must not count")
-		}
-		for y := 0; y < 10; y++ { // see-through pixels in the reference are the white letters
-			for x := 0; x < 41; x++ {
-				m.set(5+x, off+14+y, 255, 255, 255)
+			if _, ok := m.hudOffset(); ok {
+				t.Fatal("a plain light panel must not count")
 			}
-		}
-		m.stamp("toppollen", 5, off+14)
-		if o, ok := m.hudOffset(); !ok || o != off {
-			t.Fatalf("offset %d, got %d %v", off, o, ok)
+			for y := off + 3; y < off+32; y++ {
+				for x := 39; x < 90; x++ {
+					m.set(x, y, min(c.r+12, 255), max(c.g-15, 0), c.b)
+				}
+			}
+			if o, ok := m.hudOffset(); !ok || o != off {
+				t.Fatalf("offset %d, bag %d%%: got %d %v", off, c.pct, o, ok)
+			}
 		}
 	}
 }
+
+// Runs against real game screenshots when they are around (they stay private).
+func TestRealScreens(t *testing.T) {
+	f, err := os.Open("testdata/field.png")
+	if err != nil {
+		t.Skip("no screenshot here")
+	}
+	src, _ := png.Decode(f)
+	f.Close()
+	full := fromGo(src)
+	cut := func(x, y, w, h int) *Img {
+		m := blank(w, h, 0)
+		for yy := 0; yy < h; yy++ {
+			copy(m.P[yy*w*4:(yy+1)*w*4], full.P[((y+yy)*full.W+x)*4:])
+		}
+		return m
+	}
+	off, ok := cut(full.W/2+20, 0, 90, 100).hudOffset()
+	if !ok || off != 22 {
+		t.Fatal("bar", off, ok)
+	}
+	if v := bagPercent(cut(full.W/2+62, off+6, 1, 1).at(0, 0)); v < 26 || v > 31 {
+		t.Error("bag should be 28%, read", v)
+	}
+	for i, want := range []int{0, 0, -1, 6, 0, 3} { // x29 and x84 are too big to be haste
+		if want < 0 {
+			continue
+		}
+		if got := cut(0, 78, 228, 18).stack(i*38, 0, i*38+38, 18); got != want {
+			t.Errorf("icon %d: read %d, want %d", i, got, want)
+		}
+	}
+	v, why := Speed{Base: 20}.now(cut(0, off+48, full.W, 30))
+	t.Logf("speed x%.2f %s", v/20, why)
+	if v != 26 {
+		t.Error("haste x3 should give 26, got", v, why)
+	}
+}
+
 func TestBag(t *testing.T) {
 	for _, c := range bagCurve {
 		if v := bagPercent(c.r, c.g, c.b); math.Abs(v-float64(c.pct)) > 1.5 {
@@ -145,5 +187,22 @@ func TestNewer(t *testing.T) {
 		if safeFile.MatchString(f) {
 			t.Error("accepted", f)
 		}
+	}
+}
+
+func TestNoFalsePrompt(t *testing.T) {
+	f, err := os.Open("testdata/field.png")
+	if err != nil {
+		t.Skip("no screenshot here")
+	}
+	src, _ := png.Decode(f)
+	f.Close()
+	full := fromGo(src)
+	m := blank(400, 125, 0)
+	for y := 0; y < 125; y++ {
+		copy(m.P[y*1600:(y+1)*1600], full.P[((22+y)*full.W+full.W/2-200)*4:])
+	}
+	if m.eButton() || m.has("redcannon", 2) || m.has("makehoney", 2) {
+		t.Error("saw a prompt that isn't there")
 	}
 }
