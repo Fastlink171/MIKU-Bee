@@ -35,11 +35,13 @@ const (
 	worthFarm  = 10 // normal farming
 )
 
-// goals lists what your active quests still need.
-func (c Config) goals() (out []struct {
+type questGoal struct {
 	Goal
 	Quest string
-}) {
+}
+
+// goals lists what your active quests still need.
+func (c Config) goals() (out []questGoal) {
 	for _, g := range givers {
 		q := c.Quests[g]
 		if !q.On {
@@ -49,10 +51,7 @@ func (c Config) goals() (out []struct {
 			if i < len(q.Done) && q.Done[i] {
 				continue
 			}
-			out = append(out, struct {
-				Goal
-				Quest string
-			}{goal, q.Name})
+			out = append(out, questGoal{goal, q.Name})
 		}
 	}
 	return

@@ -49,6 +49,8 @@ type Bot struct {
 	Bag, SpeedNow         float64
 	Trips, Bags, Problems int
 	Kills                 int
+	Tally                 Tally
+	fresh                 bool // just started: try walking to the hive before resetting
 	Started               time.Time
 	dirty                 func()
 	view_                 map[string]FieldMem // safe copy of memory for the window
@@ -108,6 +110,7 @@ type Peek struct {
 	Used                 [6]time.Time
 	Hunts                map[string]HuntMem
 	Next                 []Option
+	Quests               []questGoal
 }
 
 // boss sets when a boss is back. The bot may be running, so it is handed over
@@ -135,7 +138,7 @@ func (b *Bot) remember() {
 	for k, f := range b.mem.Fields {
 		v[k] = *f
 	}
-	p := Peek{Killed: maps.Clone(b.mem.Killed), Boss: maps.Clone(b.mem.Boss), Chores: maps.Clone(b.mem.Chores), Used: b.mem.Used, Hunts: map[string]HuntMem{}}
+	p := Peek{Killed: maps.Clone(b.mem.Killed), Boss: maps.Clone(b.mem.Boss), Quests: b.cfg().goals(), Chores: maps.Clone(b.mem.Chores), Used: b.mem.Used, Hunts: map[string]HuntMem{}}
 	for k, h := range b.mem.Hunts {
 		p.Hunts[k] = *h
 	}
@@ -306,6 +309,8 @@ func (b *Bot) live(job func()) {
 	}()
 	b.mu.Lock()
 	b.Started, b.Trips, b.Bags, b.Problems, b.Kills = time.Now(), 0, 0, 0, 0
+	b.Tally = Tally{Quests: b.Tally.Quests, Harvests: b.Tally.Harvests, since: time.Now(), doing: inTravel}
+	b.fresh = true
 	b.mu.Unlock()
 	b.atHive, b.misses, b.oops, b.humanN = false, 0, 0, 0
 	b.lastSeen, b.lastSent = lastInputTick(), tick()
@@ -344,11 +349,18 @@ func (b *Bot) safely(f func()) (done, again bool) {
 				done = true
 				return
 			}
+			b.phase(inOther)
 			done = b.waitForYou()
+			b.fresh = true // you may have left us anywhere
 			again = true
 		case lostSig:
 			b.problem(s.why)
 			b.oops++
+			if strings.Contains(s.why, "disconnected") {
+				b.mu.Lock()
+				b.Tally.Drops++
+				b.mu.Unlock()
+			}
 			done = b.nap(time.Duration(min(b.oops, 20)) * time.Second)
 		default:
 			os.WriteFile(filepath.Join(dataDir(), "crash.txt"), []byte(fmt.Sprint(r, "\n", string(debug.Stack()))), 0o644)
@@ -440,6 +452,7 @@ func (b *Bot) think() {
 	if b.bag() > 2 || time.Since(b.mem.Balloon) > 45*time.Minute {
 		b.convert()
 	}
+	b.watch()
 	jobs := b.mem.plan(c, time.Now())
 	if len(jobs) == 0 {
 		b.say("Nothing to do", "Tick a field, a bug or a quest")
@@ -552,6 +565,8 @@ func (b *Bot) gather(k string, before float64, limit time.Duration) (gained floa
 		ty, ay = "s", "w"
 	}
 	b.say("Farming "+fieldName(k), "")
+	b.phase(inField)
+	defer b.phase(inTravel)
 	start, mark, markAt := time.Now(), before, time.Now()
 	high, fullFor, seenAt := before, 0, time.Now()
 	look := func() bool { // true = time to go
@@ -567,6 +582,7 @@ func (b *Bot) gather(k string, before float64, limit time.Duration) (gained floa
 		}
 		seenAt = time.Now()
 		b.boosts(0)
+		b.watch()
 		high = math.Max(high, v)
 		if v > mark+1.5 || v < mark-5 {
 			mark, markAt = v, time.Now()
@@ -828,6 +844,14 @@ func (b *Bot) clearPopups() {
 
 // goHome respawns at the hive and turns the camera the right way round.
 func (b *Bot) goHome() {
+	b.phase(inTravel)
+	if b.fresh {
+		b.fresh = false
+		if b.walkHome() {
+			b.misses, b.atHive = 0, true
+			return
+		}
+	}
 	b.say("Heading back to the hive", "")
 	for {
 		if b.misses >= 5 {
@@ -929,6 +953,8 @@ func (b *Bot) convert() {
 		why = "Emptying the bag and the balloon, since it's been a while"
 	}
 	b.say("Making honey", why)
+	b.phase(inHoney)
+	defer b.phase(inTravel)
 	start, last, lastAt, empty := time.Now(), b.bag(), time.Now(), 0
 	var pressed time.Time
 	for {
@@ -938,6 +964,13 @@ func (b *Bot) convert() {
 		}
 		b.ms(1000)
 		b.boosts(2)
+		had := b.honeyNow()
+		b.watch()
+		if now := b.honeyNow(); last >= 0 && last < 2 && empty > 0 && had > 0 && now > had {
+			b.mu.Lock()
+			b.Tally.Balloon += now - had // the bag is empty, so this came from the balloon
+			b.mu.Unlock()
+		}
 		if b.disconnected() {
 			b.lost("got disconnected while converting")
 		}

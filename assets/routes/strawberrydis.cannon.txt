@@ -1,0 +1,31 @@
+ramp
+down space
+down d
+wait 100
+up space
+go 2
+down w
+go 1.8
+up w
+go 30
+up d
+down space
+wait 300
+up space
+walk 6 d
+wait 500
+turn right 2
+down space
+wait 100
+up space
+walk 3 w
+wait 1000
+down space
+down d
+wait 100
+up space
+wait 300
+tap space
+up d
+wait 1000
+walk 7.5 s+d

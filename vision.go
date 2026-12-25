@@ -303,90 +303,111 @@ var digitShapes = [10][54]uint8{
 	{6, 24, 80, 80, 24, 6, 61, 74, 49, 49, 74, 61, 99, 49, 0, 0, 49, 99, 80, 61, 24, 24, 61, 99, 12, 49, 86, 99, 99, 61, 0, 0, 18, 43, 99, 24, 0, 0, 0, 43, 86, 18, 0, 0, 37, 86, 24, 0, 0, 0, 74, 18, 0, 0},         // 9
 }
 
-// stack reads the "x3" on a buff icon. The icon can be as white as the number,
-// so it looks for light shapes closed in by the number's dark outline.
-// 0 means there is no number.
-func (m *Img) stack(x0, y0, x1, y1 int) int {
-	x1, y1 = min(x1, m.W), min(y1, m.H)
-	w, h := x1-x0, y1-y0
-	if w < 10 || h < 10 {
-		return 0
+var honeyShapes = [10][54]uint8{
+	{5, 25, 99, 99, 25, 5, 26, 92, 58, 58, 92, 26, 63, 91, 2, 2, 91, 63, 66, 66, 0, 0, 65, 65, 88, 66, 0, 0, 65, 88, 66, 66, 0, 0, 65, 65, 63, 91, 2, 2, 91, 63, 26, 92, 58, 58, 92, 26, 5, 25, 99, 99, 25, 5},        // 0
+	{11, 35, 99, 99, 0, 0, 73, 91, 99, 99, 0, 0, 0, 0, 99, 99, 0, 0, 0, 0, 99, 99, 0, 0, 0, 0, 99, 99, 0, 0, 0, 0, 99, 99, 0, 0, 0, 0, 99, 99, 0, 0, 28, 28, 99, 99, 28, 28, 99, 99, 99, 99, 99, 99},                  // 1
+	{11, 77, 99, 99, 35, 11, 75, 94, 91, 91, 99, 80, 18, 18, 0, 0, 99, 99, 0, 0, 0, 9, 99, 89, 0, 0, 0, 65, 99, 32, 0, 0, 42, 94, 56, 4, 0, 37, 99, 61, 0, 0, 49, 96, 99, 51, 28, 28, 99, 99, 99, 99, 99, 99},         // 2
+	{30, 64, 99, 87, 41, 7, 83, 68, 38, 83, 99, 39, 5, 3, 0, 39, 99, 49, 0, 26, 53, 87, 72, 22, 0, 41, 83, 87, 68, 13, 0, 0, 0, 20, 91, 72, 7, 3, 0, 20, 83, 99, 99, 68, 38, 83, 99, 70, 41, 87, 99, 87, 41, 7},       // 3
+	{0, 0, 48, 99, 74, 8, 0, 0, 92, 99, 74, 8, 0, 49, 74, 59, 74, 8, 13, 79, 39, 49, 74, 8, 76, 90, 2, 49, 74, 8, 99, 72, 45, 72, 85, 50, 91, 91, 91, 95, 97, 92, 0, 0, 0, 49, 74, 8, 0, 0, 0, 49, 74, 8},             // 4
+	{33, 99, 99, 99, 99, 32, 33, 99, 70, 28, 28, 9, 61, 99, 0, 0, 0, 0, 99, 99, 77, 77, 14, 4, 66, 66, 49, 82, 99, 65, 4, 4, 0, 9, 99, 99, 0, 0, 0, 0, 99, 99, 91, 91, 49, 91, 99, 37, 35, 77, 99, 99, 35, 11},        // 5
+	{3, 24, 91, 99, 71, 18, 22, 91, 67, 38, 74, 30, 67, 79, 3, 0, 4, 0, 99, 57, 27, 53, 31, 0, 99, 86, 76, 85, 92, 29, 99, 60, 0, 5, 89, 78, 96, 70, 0, 0, 79, 69, 41, 91, 44, 44, 99, 49, 3, 24, 91, 99, 45, 9},      // 6
+	{99, 99, 99, 99, 99, 99, 38, 38, 38, 53, 99, 53, 0, 0, 0, 41, 87, 19, 0, 0, 0, 99, 49, 0, 0, 0, 62, 78, 7, 0, 0, 0, 74, 74, 0, 0, 0, 38, 93, 74, 0, 0, 0, 49, 99, 45, 0, 0, 0, 49, 99, 0, 0, 0},                   // 7
+	{7, 30, 81, 99, 64, 7, 24, 99, 53, 38, 68, 70, 24, 99, 24, 0, 49, 99, 24, 99, 64, 53, 76, 59, 7, 64, 87, 99, 99, 36, 59, 76, 13, 53, 76, 99, 99, 53, 1, 0, 49, 99, 70, 99, 53, 38, 68, 99, 7, 64, 99, 99, 64, 30}, // 8
+	{10, 30, 99, 99, 20, 0, 33, 99, 38, 38, 86, 20, 93, 99, 0, 0, 83, 93, 63, 99, 0, 0, 68, 99, 27, 93, 83, 73, 88, 99, 0, 35, 53, 17, 63, 99, 2, 7, 0, 5, 99, 48, 33, 99, 38, 78, 86, 20, 10, 76, 99, 99, 20, 0},     // 9
+}
+
+type glyph struct {
+	px         []int // y*w+x of every pixel
+	l, t, r, b int
+}
+
+// glyphs finds connected light shapes, left to right.
+func (m *Img) glyphs(x0, y0, x1, y1 int, light func(r, g, b int) bool) (out []glyph, w, h int) {
+	x0, y0, x1, y1 = max(0, x0), max(0, y0), min(x1, m.W), min(y1, m.H)
+	w, h = x1-x0, y1-y0
+	if w < 3 || h < 3 {
+		return
 	}
-	light := func(x, y int) bool { r, g, b := m.at(x0+x, y0+y); return min(r, g, b) >= 190 }
+	on := func(x, y int) bool { return light(m.at(x0+x, y0+y)) }
 	seen := make([]bool, w*h)
-	type shape struct {
-		px         []int
-		l, t, r, b int
-	}
-	var found []shape
-	for x := 0; x < w; x++ { // left to right, so shapes come out in reading order
+	for x := 0; x < w; x++ {
 		for y := 0; y < h; y++ {
-			if seen[y*w+x] || !light(x, y) {
+			if seen[y*w+x] || !on(x, y) {
 				continue
 			}
-			s := shape{px: []int{y*w + x}, l: x, t: y, r: x, b: y}
+			s := glyph{px: []int{y*w + x}, l: x, t: y, r: x, b: y}
 			seen[y*w+x] = true
 			for k := 0; k < len(s.px); k++ {
 				cx, cy := s.px[k]%w, s.px[k]/w
 				s.l, s.r, s.t, s.b = min(s.l, cx), max(s.r, cx), min(s.t, cy), max(s.b, cy)
 				for _, d := range [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
 					nx, ny := cx+d[0], cy+d[1]
-					if nx >= 0 && ny >= 0 && nx < w && ny < h && !seen[ny*w+nx] && light(nx, ny) {
+					if nx >= 0 && ny >= 0 && nx < w && ny < h && !seen[ny*w+nx] && on(nx, ny) {
 						seen[ny*w+nx] = true
 						s.px = append(s.px, ny*w+nx)
 					}
 				}
 			}
-			if len(s.px) >= 8 && s.l > 0 && s.t > 0 && s.r < w-1 && s.b < h-1 {
-				found = append(found, s)
+			out = append(out, s)
+		}
+	}
+	return
+}
+
+// digit names the shape, or -1 if it looks like none of them.
+func (s glyph) digit(w int, shapes *[10][54]uint8) int {
+	sw, sh := float64(s.r-s.l+1), float64(s.b-s.t+1)
+	var cell [54]float64
+	for _, p := range s.px { // share each pixel out over the 6x9 cells it touches
+		x, y := p%w, p/w
+		xa, xb := float64(x-s.l)*6/sw, float64(x-s.l+1)*6/sw
+		ya, yb := float64(y-s.t)*9/sh, float64(y-s.t+1)*9/sh
+		for j := int(ya); float64(j) < yb && j < 9; j++ {
+			for i := int(xa); float64(i) < xb && i < 6; i++ {
+				cell[j*6+i] += 99 * (math.Min(xb, float64(i+1)) - math.Max(xa, float64(i))) * (math.Min(yb, float64(j+1)) - math.Max(ya, float64(j)))
 			}
 		}
 	}
+	best, d := math.MaxFloat64, -1
+	for k, ref := range shapes {
+		e := 0.0
+		for i, v := range ref {
+			e += math.Abs(cell[i] - float64(v))
+		}
+		if e < best {
+			best, d = e, k
+		}
+	}
+	if best/54 > 36 {
+		return -1
+	}
+	return d
+}
+
+// stack reads the "x3" on a buff icon. The icon can be as white as the number,
+// so it looks for light shapes closed in by the number's dark outline.
+// 0 means there is no number.
+func (m *Img) stack(x0, y0, x1, y1 int) int {
+	all, w, h := m.glyphs(x0, y0, x1, y1, func(r, g, b int) bool { return min(r, g, b) >= 190 })
 	n, tall := 0, 0
-	for _, s := range found {
-		tall = max(tall, s.b-s.t+1)
+	var found []glyph
+	for _, s := range all {
+		if len(s.px) >= 8 && s.l > 0 && s.t > 0 && s.r < w-1 && s.b < h-1 {
+			found = append(found, s)
+			tall = max(tall, s.b-s.t+1)
+		}
 	}
 	for _, s := range found {
-		if (s.b-s.t+1)*10 < tall*9 {
+		sw, sh := s.r-s.l+1, s.b-s.t+1
+		if sh*10 < tall*9 {
 			continue // the "x" is shorter than the numbers
 		}
-		sw, sh := float64(s.r-s.l+1), float64(s.b-s.t+1)
 		if sh < 7 {
 			return 0
 		}
 		d := 1 // only a 1 is thin
-		if sw >= sh*.45 {
-			on := map[int]bool{}
-			for _, p := range s.px {
-				on[p] = true
-			}
-			best := math.MaxFloat64
-			var cell [54]float64
-			for y := s.t; y <= s.b; y++ {
-				for x := s.l; x <= s.r; x++ {
-					if !on[y*w+x] {
-						continue
-					}
-					// share this pixel out over the 6x9 cells it touches
-					xa, xb := float64(x-s.l)*6/sw, float64(x-s.l+1)*6/sw
-					ya, yb := float64(y-s.t)*9/sh, float64(y-s.t+1)*9/sh
-					for j := int(ya); float64(j) < yb && j < 9; j++ {
-						for i := int(xa); float64(i) < xb && i < 6; i++ {
-							cell[j*6+i] += 99 * (math.Min(xb, float64(i+1)) - math.Max(xa, float64(i))) * (math.Min(yb, float64(j+1)) - math.Max(ya, float64(j)))
-						}
-					}
-				}
-			}
-			for k, ref := range digitShapes {
-				e := 0.0
-				for i, v := range ref {
-					e += math.Abs(cell[i] - float64(v))
-				}
-				if e < best {
-					best, d = e, k
-				}
-			}
-			if best/54 > 36 {
+		if sw*100 >= sh*45 {
+			if d = s.digit(w, &digitShapes); d < 0 {
 				return 0
 			}
 		}
@@ -396,6 +417,68 @@ func (m *Img) stack(x0, y0, x1, y1 int) int {
 		return 0
 	}
 	return n
+}
+
+// honey reads the yellow number from a view of the honey bar. -1 if unclear.
+func (m *Img) honey() int64 {
+	if m == nil {
+		return -1
+	}
+	all, w, _ := m.glyphs(0, 0, m.W, m.H, func(r, g, b int) bool { return r >= 190 && g >= 165 && r-b >= 30 })
+	tall := 0
+	for _, s := range all {
+		tall = max(tall, s.b-s.t+1)
+	}
+	n, digits := int64(0), 0
+	for _, s := range all {
+		if (s.b-s.t+1)*10 < tall*8 {
+			continue // commas and specks
+		}
+		d := s.digit(w, &honeyShapes)
+		if d < 0 || tall < 8 {
+			return -1
+		}
+		n = n*10 + int64(d)
+		digits++
+	}
+	if digits == 0 || digits > 18 {
+		return -1
+	}
+	return n
+}
+
+var nectars = []struct {
+	Name  string
+	Color int
+}{{"Comforting", 0x7E9EB3}, {"Motivating", 0x937DB3}, {"Satisfying", 0xB398A7}, {"Refreshing", 0x78B375}, {"Invigorating", 0xB35951}}
+
+// nectar reads the five nectar levels from the buff icons, 0 to 100. The icon's
+// color fills it from the bottom.
+func (m *Img) nectar() (out [5]int) {
+	if m == nil {
+		return
+	}
+	for i, n := range nectars {
+		r0, g0, b0 := n.Color>>16&255, n.Color>>8&255, n.Color&255
+		is := func(x, y int) bool { r, g, b := m.at(x, y); return near(r, r0, 1) && near(g, g0, 1) && near(b, b0, 1) }
+	search:
+		for y := 0; y < m.H; y++ {
+			for x := 0; x+3 < m.W; x++ {
+				if !is(x, y) || !is(x+1, y) || !is(x+2, y) {
+					continue
+				}
+				h := 0
+				for y+h < m.H && is(x, y+h) && h < 38 {
+					h++
+				}
+				if h >= 2 {
+					out[i] = h * 100 / 38
+				}
+				break search
+			}
+		}
+	}
+	return
 }
 
 // eButton spots the white "E" key in a prompt by its shape: a flat light block

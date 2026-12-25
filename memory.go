@@ -35,6 +35,8 @@ type Config struct {
 	Dash      bool             `json:"dash"`
 	DashX     int              `json:"dashX"`
 	DashY     int              `json:"dashY"`
+	DashSmall bool             `json:"dashSmall"`
+	Planters  [3]Planter       `json:"planters"`
 }
 
 type Quest struct {
@@ -74,7 +76,9 @@ type Chore struct {
 	Every     time.Duration
 }
 
-var choreList = []Chore{{"clock", "Wealth Clock", time.Hour}, {"treatdis", "Treat Dispenser", time.Hour}, {"blueberrydis", "Blueberry Dispenser", 4 * time.Hour}}
+var choreList = []Chore{{"clock", "Wealth Clock", time.Hour}, {"treatdis", "Treat Dispenser", time.Hour}, {"blueberrydis", "Blueberry Dispenser", 4 * time.Hour},
+	{"strawberrydis", "Strawberry Dispenser", 4 * time.Hour}, {"coconutdis", "Coconut Dispenser", 4 * time.Hour}, {"antpass", "Ant Pass", 2 * time.Hour},
+	{"robopass", "Robo Pass", 22 * time.Hour}, {"honeystorm", "Honeystorm", 4 * time.Hour}}
 
 type FieldMem struct {
 	Trips  int       `json:"trips"`

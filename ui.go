@@ -198,16 +198,16 @@ func (u *UI) draw() {
 	u.ink("title", 24, 0, 1)
 	u.title("MIKU Bee", 28, 14, 230, 54, 42, cText, left)
 	for i, n := range tabNames {
-		x := 402 + i*72
+		x := 396 + i*64
 		col := cDim
-		if u.tab == i || u.over(x, 14, 68, 44) {
+		if u.tab == i || u.over(x, 14, 62, 44) {
 			col = cText
 		}
-		u.text(n, x, 18, 68, 34, 14, 600, col, mid)
+		u.text(n, x, 18, 62, 34, 14, 600, col, mid)
 		if u.tab == i {
-			u.ink("tab", x+10, 47, 1)
+			u.ink("tab", x+7, 47, 1)
 		}
-		u.hots = append(u.hots, hot{x, 14, 68, 44, func() { u.show(i) }})
+		u.hots = append(u.hots, hot{x, 14, 62, 44, func() { u.show(i) }})
 	}
 	if run {
 		u.button("Stop  F8", 916, 18, 84, 34, true, b.stop)
@@ -280,9 +280,17 @@ func (u *UI) draw() {
 		}
 		u.button("Check setup", x, 508, 94, 34, false, func() { u.commit(); b.test(b.checkSetup) })
 		u.button("Dashboard", x+202, 508, 94, 34, false, func() {
-			on := !b.cfg().Dash
-			b.edit(func(c *Config) { c.Dash = on })
-			dash.show(on)
+			k := u.menu([]string{"Full dashboard", "Small dashboard", "Hide it"}, x+202, 508)
+			if k < 0 {
+				return
+			}
+			b.edit(func(c *Config) {
+				c.Dash = k < 2
+				if k < 2 {
+					c.DashSmall = k == 1
+				}
+			})
+			dash.show(k < 2)
 		})
 		u.button("Pictures", x+101, 508, 94, 34, false, func() { openURL(filepath.Join(dataDir(), "problems")) })
 	case tabFields:
@@ -345,27 +353,7 @@ func (u *UI) draw() {
 			u.text(it, x+4, y, 106, 24, 12, 600, col, mid)
 			u.hots = append(u.hots, hot{x, y, 114, 24, func() { b.edit(func(c *Config) { c.Wanted[it] = !c.Wanted[it] }) }})
 		}
-		u.title("Boss timers", 622, 418, 200, 30, 19, cText, left)
-		for i, x := range bosses {
-			px, py := 622+(i%3)*122, 450+(i/3)*28
-			t, ok := peek.Boss[x.Key]
-			lab := strings.TrimSuffix(x.Name, " Chick")
-			if ok {
-				s, _ := left2(t, time.Now())
-				lab = strings.Fields(x.Name)[0] + " " + s
-			}
-			u.button(lab, px, py, 114, 24, false, func() {
-				switch u.menu([]string{"Killed it just now", "It's ready now", "Stop tracking"}, px, py+24) {
-				case 0:
-					b.boss(x.Key, time.Now().Add(b.cfg().respawn(x.Respawn)))
-				case 1:
-					b.boss(x.Key, time.Now())
-				case 2:
-					b.boss(x.Key, time.Time{})
-				}
-			})
-		}
-		u.label("Faster monster respawn, %", "Your bonus, for example 15 from Gifted Vicious", 622, 508)
+		u.label("Faster monster respawn, %", "Your bonus, for example 15 from Gifted Vicious", 622, 440)
 	case tabQuests:
 		u.panel(604, 72, 396, 484)
 		u.text("Switch on a quest giver and pick the quest you're on. I'll go for its fields and bugs. Click a goal once it's done.", 622, 80, 362, 34, 12, 400, cDim, wrap)
@@ -406,6 +394,9 @@ func (u *UI) draw() {
 						copy(d, q.Done)
 						d[i] = !d[i]
 						q.Done = d
+						if !slices.Contains(d, false) {
+							b.Tally.Quests++ // edit already holds the lock
+						}
 						c.Quests[g] = q
 					})
 				}})
@@ -452,6 +443,88 @@ func (u *UI) draw() {
 			u.text("Use it", 664, y+32, 66, 24, 12, 400, cDim, left)
 			u.button(boostWhen[sl.When], 736, y+32, 146, 24, false, func() { b.edit(func(c *Config) { c.Slots[i].When = (c.Slots[i].When + 1) % len(boostWhen) }) })
 		}
+	case tabTimers:
+		u.panel(604, 72, 396, 484)
+		u.heading("Free stuff I collect", 622, 78)
+		for i, ch := range choreList {
+			u.toggle(c.Chores[ch.Key], strings.TrimSuffix(ch.Name, " Dispenser"), "", 622+(i%2)*184, 108+(i/2)*28, 176, func() { b.edit(func(c *Config) { c.Chores[ch.Key] = !c.Chores[ch.Key] }) })
+		}
+		u.heading("Timers for what you do", 622, 226)
+		u.text("Click one when you've done it, and I'll count down.", 622, 254, 362, 18, 12, 400, cDim, left)
+		for i, x := range tracks {
+			px, py := 622+(i%3)*122, 278+(i/3)*28
+			lab := x.Name
+			if t, ok := peek.Boss[x.Key]; ok {
+				s, _ := left2(t, time.Now())
+				lab = strings.Fields(x.Name)[0] + " " + s
+			}
+			u.button(lab, px, py, 116, 24, false, func() {
+				switch u.menu([]string{"Did it just now", "It's ready now", "Stop tracking"}, px, py+24) {
+				case 0:
+					d := x.Every
+					if i < 5 {
+						d = b.cfg().respawn(d)
+					}
+					b.boss(x.Key, time.Now().Add(d))
+				case 1:
+					b.boss(x.Key, time.Now())
+				case 2:
+					b.boss(x.Key, time.Time{})
+				}
+			})
+		}
+		u.heading("Planters", 622, 396)
+		for i, pl := range c.Planters {
+			y := 428 + i*40
+			name, field, state := "Planter", "Field", "Placed it"
+			if pl.Name != "" {
+				name = pl.Name
+			}
+			if pl.Field != "" {
+				field = fieldName(pl.Field)
+			}
+			if !pl.Ready.IsZero() {
+				s, _ := left2(pl.Ready, time.Now())
+				state = s
+			}
+			u.button(name, 622, y, 116, 30, false, func() {
+				if k := u.menu(planterNames, 622, y+30); k >= 0 {
+					b.edit(func(c *Config) { c.Planters[i] = Planter{Name: planterNames[k], Field: c.Planters[i].Field} })
+				}
+			})
+			u.button(field, 744, y, 116, 30, false, func() {
+				var names []string
+				for _, f := range fieldList {
+					names = append(names, f.Name)
+				}
+				if k := u.menu(names, 744, y+30); k >= 0 {
+					b.edit(func(c *Config) { c.Planters[i] = Planter{Name: c.Planters[i].Name, Field: fieldList[k].Key} })
+				}
+			})
+			u.button(state, 866, y, 116, 30, false, func() {
+				pl := b.cfg().Planters[i]
+				if pl.Name == "" || pl.Field == "" {
+					return
+				}
+				if pl.Ready.IsZero() {
+					h := planterHours[pl.Field][pl.Name]
+					b.edit(func(c *Config) { c.Planters[i].Ready = time.Now().Add(time.Duration(h * float64(time.Hour))) })
+					return
+				}
+				switch u.menu([]string{"Harvested it", "I placed it just now", "Clear"}, 866, y+30) {
+				case 0:
+					b.mu.Lock()
+					b.Tally.Harvests++
+					b.mu.Unlock()
+					b.edit(func(c *Config) { c.Planters[i].Ready = time.Time{} })
+				case 1:
+					h := planterHours[pl.Field][pl.Name]
+					b.edit(func(c *Config) { c.Planters[i].Ready = time.Now().Add(time.Duration(h * float64(time.Hour))) })
+				case 2:
+					b.edit(func(c *Config) { c.Planters[i] = Planter{} })
+				}
+			})
+		}
 	case tabSettings:
 		u.panel(604, 72, 396, 484)
 		u.ink("bee", 916, 500, .9)
@@ -462,10 +535,6 @@ func (u *UI) draw() {
 		u.text("Sprinkler", 624, 254, 200, 30, 14, 600, cText, left)
 		u.button(sprinklers[c.Sprinkler], 892, 254, 88, 30, false, func() { b.edit(func(c *Config) { c.Sprinkler = (c.Sprinkler + 1) % len(sprinklers) }) })
 		u.toggle(c.Cannon, "I have the red cannon and a glider", "Faster trips. Leave off if you're missing either", 624, 296, 356, func() { b.edit(func(c *Config) { c.Cannon = !c.Cannon }) })
-		u.heading("Free stuff to collect", 624, 358)
-		for i, ch := range choreList {
-			u.toggle(c.Chores[ch.Key], ch.Name, "", 624, 394+i*36, 356, func() { b.edit(func(c *Config) { c.Chores[ch.Key] = !c.Chores[ch.Key] }) })
-		}
 	case tabApp:
 		u.panel(604, 72, 396, 484)
 		u.ink("bee", 916, 440, .9)
@@ -506,11 +575,12 @@ const (
 	tabBugs
 	tabQuests
 	tabBoosts
+	tabTimers
 	tabSettings
 	tabApp
 )
 
-var tabNames = []string{"Home", "Fields", "Bugs", "Quests", "Boosts", "Settings", "App"}
+var tabNames = []string{"Home", "Fields", "Bugs", "Quests", "Boosts", "Timers", "Settings", "App"}
 
 // menu pops up a list to pick from. It returns -1 if nothing was picked.
 func (u *UI) menu(items []string, x, y int) int {
@@ -536,7 +606,7 @@ func (u *UI) label(s, n string, x, y int) {
 // ---- text boxes on the Settings tab ----
 
 var editSpots = map[string]struct{ tab, x, y, w int }{
-	"speed": {tabSettings, 916, 122, 56}, "slot": {tabSettings, 916, 168, 56}, "mins": {tabSettings, 916, 214, 56}, "idle": {tabApp, 916, 188, 56}, "server": {tabApp, 632, 324, 340}, "fast": {tabBugs, 916, 516, 56}}
+	"speed": {tabSettings, 916, 122, 56}, "slot": {tabSettings, 916, 168, 56}, "mins": {tabSettings, 916, 214, 56}, "idle": {tabApp, 916, 188, 56}, "server": {tabApp, 632, 324, 340}, "fast": {tabBugs, 916, 448, 56}}
 
 func (u *UI) setPicture(path string) {
 	p, err := background(path, u.cv.W, u.cv.H)
@@ -719,7 +789,7 @@ func proc(h uintptr, m uint32, w, l uintptr) uintptr {
 				call(user32, "SetWindowPos", dash.h, ^uintptr(0), 0, 0, 0, 0, 0x13)
 			}
 		}
-		if (u.tab == tabBugs || u.tab == tabHome) && call(user32, "IsIconic", h) == 0 && !u.b.running.Load() {
+		if (u.tab == tabBugs || u.tab == tabHome || u.tab == tabTimers) && call(user32, "IsIconic", h) == 0 && !u.b.running.Load() {
 			call(user32, "InvalidateRect", h, 0, 0)
 		}
 		if u.secs++; u.secs%(6*3600) == 0 {
@@ -823,6 +893,18 @@ func main() {
 func devHooks() {
 	if t := os.Getenv("MIKU_TAB"); t != "" {
 		ui.show(atoi(t))
+	}
+	if os.Getenv("MIKU_DEMO") != "" { // fill the graph so its look can be checked
+		h := int64(6_946_466_736)
+		b := ui.b
+		b.Started, b.Kills, b.Bag = time.Now().Add(-95*time.Minute), 14, 62
+		b.Tally.First, b.Tally.since, b.Tally.Balloon = h, time.Now(), 212_000_000
+		b.Tally.Spent = [4]time.Duration{58 * time.Minute, 17 * time.Minute, 14 * time.Minute, 6 * time.Minute}
+		for i := 0; i < 95; i++ {
+			b.Tally.Samples = append(b.Tally.Samples, Sample{b.Started.Add(time.Duration(i) * time.Minute), h - b.Tally.First})
+			h += int64(9e6 + 5e6*math.Sin(float64(i)/7) + 3e6*math.Sin(float64(i)*1.9))
+		}
+		b.Tally.Honey = h
 	}
 	if os.Getenv("MIKU_GO") != "" {
 		ui.b.start()

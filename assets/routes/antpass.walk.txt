@@ -1,0 +1,26 @@
+walk 3 w
+walk 52 a
+walk 3 w
+down w
+down space
+wait 300
+up space
+walk 5 d
+down space
+wait 300
+up space
+up w
+wait 500
+walk 2 w
+walk 15 d
+walk 6 w+d
+walk 7 w
+walk 5 s+a
+walk 23 w
+walk 12 a
+walk 8 a+w
+walk 10 w
+walk 5 d
+walk 25 w+d
+walk 25 a
+walk 17 s

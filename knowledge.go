@@ -37,14 +37,6 @@ func mob(k string) *Mob {
 
 var wantable = []string{"Ticket", "Stinger", "Royal Jelly", "Magic Bean", "Gumdrops", "Glue", "Enzymes", "Oil", "Red Extract", "Blue Extract", "Strawberry", "Blueberry", "Pineapple", "Sunflower Seed"}
 
-// Bosses are timed but not fought yet.
-type Boss struct {
-	Key, Name string
-	Respawn   time.Duration
-}
-
-var bosses = []Boss{{"king", "King Beetle", 24 * time.Hour}, {"tunnel", "Tunnel Bear", 48 * time.Hour}, {"crab", "Coconut Crab", 36 * time.Hour}, {"snail", "Stump Snail", 96 * time.Hour}, {"chick", "Commando Chick", 30 * time.Minute}}
-
 func nextMondo(now time.Time) time.Time { return now.Truncate(time.Hour).Add(time.Hour) }
 
 var fieldColor = map[string][]string{
@@ -114,6 +106,44 @@ func (g Goal) String() string {
 		return "Use the " + strings.TrimSuffix(g.What, "Boost") + " field booster (do this one yourself)"
 	}
 	return g.Do + " " + g.What + " (do this one yourself)"
+}
+
+// Things you do yourself that are worth a countdown.
+type Track struct {
+	Key, Name string
+	Every     time.Duration
+}
+
+var tracks = []Track{
+	{"king", "King Beetle", 24 * time.Hour}, {"tunnel", "Tunnel Bear", 48 * time.Hour}, {"crab", "Coconut Crab", 36 * time.Hour},
+	{"snail", "Stump Snail", 96 * time.Hour}, {"chick", "Commando", 30 * time.Minute}, {"mmbasic", "Basic Match", 2 * time.Hour},
+	{"mmmega", "Mega Match", 4 * time.Hour}, {"mmextreme", "Extreme Match", 8 * time.Hour}, {"mmnight", "Night Match", 8 * time.Hour},
+	{"glue", "Glue Dispenser", 22 * time.Hour}, {"sticker", "Sticker Printer", time.Hour}}
+
+func track(k string) Track {
+	for _, t := range tracks {
+		if t.Key == k {
+			return t
+		}
+	}
+	return Track{}
+}
+
+// planterHours says how long a planter takes in a field.
+var planterHours = map[string]map[string]float64{}
+var planterNames = []string{"Paper", "Ticket", "Plastic", "Candy", "Red Clay", "Blue Clay", "Tacky", "Pesticide", "Heat Treated", "Hydroponic", "Petal", "Plenty"}
+
+func init() {
+	raw, _ := assets.ReadFile("assets/planters.json")
+	if err := json.Unmarshal(raw, &planterHours); err != nil {
+		panic(err)
+	}
+}
+
+type Planter struct {
+	Name  string    `json:"name"`
+	Field string    `json:"field"`
+	Ready time.Time `json:"ready"`
 }
 
 // ---- boosts ----

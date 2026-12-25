@@ -233,3 +233,41 @@ func TestAtHive(t *testing.T) {
 		t.Logf("%s: speed %.1f%s, gold %.2f", n, v, why, cut(960-274, off+100, 548, 252).gold())
 	}
 }
+
+func TestHoney(t *testing.T) {
+	for n, want := range map[string]int64{"field": 6940038364, "hive1": 6946466736, "hive2": 6946466736} {
+		cut := shotFile(t, n)
+		if v := cut(960-240, 25, 218, 29).honey(); v != want {
+			t.Errorf("%s: read %d, want %d", n, v, want)
+		}
+		t.Log(n, "nectar", cut(0, 52, 860, 120).nectar())
+		l, r := cut(960-548, 122, 548, 252).gold(), cut(960, 122, 548, 252).gold()
+		t.Logf("%s gold left %.2f right %.2f", n, l, r)
+	}
+}
+
+func TestTally(t *testing.T) {
+	var y Tally
+	t0 := time.Now()
+	for i := 0; i <= 120; i++ {
+		h := int64(1_000_000_000 + i*10_000_000)
+		if i == 50 {
+			h = 91_000_000_000 // a misread
+		}
+		if i == 70 {
+			h = -1
+		}
+		y.saw(h, t0.Add(time.Duration(i)*time.Minute))
+	}
+	if r := y.perHour(t0, t0.Add(2*time.Hour)); math.Abs(r-600e6) > 1e6 {
+		t.Error("per hour", r)
+	}
+	if len(y.rates(40)) < 20 || short(6940038364) != "6.94B" {
+		t.Error(len(y.rates(40)), short(6940038364))
+	}
+	y.saw(500_000_000, t0) // spent honey: has to be seen twice, and isn't a loss
+	y.saw(500_000_000, t0)
+	if got := y.Honey - y.First; got != 1_200_000_000 {
+		t.Error("spending counted against you", got)
+	}
+}

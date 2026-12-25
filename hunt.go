@@ -57,6 +57,8 @@ func (b *Bot) hunt(o Option) {
 	b.travel(o.Key, b.mem.field(o.Key))
 	b.say("Looking for "+names, "At "+fieldName(o.Key))
 	b.tool(true)
+	b.phase(inOther)
+	defer b.phase(inTravel)
 	arrived, last := time.Now(), time.Time{}
 	for time.Since(arrived) < 75*time.Second {
 		b.ms(200)
